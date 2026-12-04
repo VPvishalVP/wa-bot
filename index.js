@@ -36,6 +36,12 @@ let currentDashboardOwnerPhone = null;
 const liveChatBuffers=new Map(),liveChatListeners=new Map(),liveContactNames=new Map(),liveWhatsAppNames=new Map(),liveContactNumbers=new Map(),lidToPhoneJid=new Map();
 const waMediaCache = new Map();
 const waRawMediaMsgs = new Map();
+const waMediaDir = require('path').join(process.env.DATA_DIR || require('path').join(__dirname, 'data'), 'media');
+const fsPromises = require('fs').promises;
+
+function safeMediaName(v) {
+  return String(v || '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+}
 
 function unwrapWaMessage(message) {
   let m = message || null;
@@ -56,9 +62,33 @@ function getWaImageMessage(message) {
 function cacheWaMedia(owner, msgId, mime, buffer) {
   if (!owner || !msgId || !buffer?.length) return;
   const k = `${owner}:${msgId}`;
-  waMediaCache.set(k, { mime: mime || 'image/jpeg', buffer: Buffer.from(buffer) });
-  if (waMediaCache.size > 80) {
+  const cleanMime = String(mime || 'image/jpeg').split(';')[0];
+  const buf = Buffer.from(buffer);
+  waMediaCache.set(k, { mime: cleanMime, buffer: buf });
+  if (waMediaCache.size > 40) {
     waMediaCache.delete(waMediaCache.keys().next().value);
+  }
+  const dir = require('path').join(waMediaDir, safeMediaName(owner));
+  const base = safeMediaName(msgId);
+  fsPromises.mkdir(dir, { recursive: true })
+    .then(() => Promise.all([
+      fsPromises.writeFile(require('path').join(dir, base + '.bin'), buf),
+      fsPromises.writeFile(require('path').join(dir, base + '.mime'), cleanMime)
+    ]))
+    .catch(() => {});
+}
+
+async function readWaMediaFromDisk(owner, msgId) {
+  try {
+    const dir = require('path').join(waMediaDir, safeMediaName(owner));
+    const base = safeMediaName(msgId);
+    const [buffer, mime] = await Promise.all([
+      fsPromises.readFile(require('path').join(dir, base + '.bin')),
+      fsPromises.readFile(require('path').join(dir, base + '.mime'), 'utf8').catch(() => 'image/jpeg')
+    ]);
+    return { buffer, mime: String(mime || 'image/jpeg').trim() || 'image/jpeg' };
+  } catch {
+    return null;
   }
 }
 
@@ -999,12 +1029,21 @@ function renderLiveChats(){
       img.src=mediaUrl;
       img.title='Click to view full photo';
       img.onclick=function(){openWaPhotoViewer(mediaUrl,x.text);};
-      img.onerror=function(){img.remove();};
+      img.onerror=function(){
+        img.remove();
+        if(d.querySelector('[data-wa-fallback]'))return;
+        const fb=document.createElement('div');
+        fb.dataset.waFallback='1';
+        fb.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45';
+        fb.textContent=x.text||'🖼️ Image';
+        d.insertBefore(fb,d.lastChild);
+      };
       d.appendChild(img);
     }
 
     if(!(x.hasPhoto&&x.text==='🖼️ Image')){
       const body=document.createElement('div');
+      body.dataset.waFallback='1';
       body.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45';
       body.textContent=x.text;
       d.appendChild(body);
@@ -1075,21 +1114,45 @@ function triggerWaPhotoPick(){
   if(!selectedLiveJid){alert('Pehle contact select karein');return;}
   document.getElementById('waPhotoFileInput').click();
 }
+async function readFileAsCompressedDataUrl(file){
+  const rawUrl=await new Promise(function(resolve,reject){
+    const reader=new FileReader();
+    reader.onload=function(){resolve(String(reader.result||''));};
+    reader.onerror=function(){reject(new Error('Photo read nahi hua.'));};
+    reader.readAsDataURL(file);
+  });
+  if(file.size<=1400*1024&&/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(rawUrl)){
+    return rawUrl;
+  }
+  return await new Promise(function(resolve){
+    const img=new Image();
+    img.onload=function(){
+      const maxDim=1600;
+      let w=img.naturalWidth||img.width||800;
+      let h=img.naturalHeight||img.height||800;
+      if(w>maxDim||h>maxDim){
+        if(w>=h){h=Math.round((h*maxDim)/w);w=maxDim;}
+        else{w=Math.round((w*maxDim)/h);h=maxDim;}
+      }
+      const canvas=document.createElement('canvas');
+      canvas.width=w;canvas.height=h;
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(img,0,0,w,h);
+      resolve(canvas.toDataURL('image/jpeg',0.85));
+    };
+    img.onerror=function(){resolve(rawUrl);};
+    img.src=rawUrl;
+  });
+}
 document.getElementById('waPhotoFileInput').addEventListener('change',async function(e){
   const file=e.target.files&&e.target.files[0];
   e.target.value='';
   if(!file||!selectedLiveJid)return;
-  if(file.size>5*1024*1024){alert('Photo 5 MB se chhota hona chahiye.');return;}
   const btn=document.getElementById('waAttachPhotoBtn');
   const captionInput=document.getElementById('liveChatReply');
   btn.disabled=true;
   try{
-    const imageDataUrl=await new Promise(function(resolve,reject){
-      const reader=new FileReader();
-      reader.onload=function(){resolve(String(reader.result||''));};
-      reader.onerror=function(){reject(new Error('Photo read nahi hua.'));};
-      reader.readAsDataURL(file);
-    });
+    const imageDataUrl=await readFileAsCompressedDataUrl(file);
     const r=await fetch('/api/live-chat/send-photo',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
@@ -1102,7 +1165,7 @@ document.getElementById('waPhotoFileInput').addEventListener('change',async func
       liveChatItems.push(d.item);
       renderLiveChats();
     }
-  }catch(err){alert('Photo send failed');}
+  }catch(err){alert('Photo send failed: '+(err&&err.message?err.message:'error'));}
   finally{btn.disabled=false;}
 });
 syncLiveChatHistory();
@@ -1315,6 +1378,13 @@ app.get('/api/live-chat/media/:msgId',requireWebLogin,async(req,res)=>{
       res.setHeader('Content-Type',cached.mime);
       res.setHeader('Cache-Control','private, max-age=300');
       return res.send(cached.buffer);
+    }
+    const diskMedia=await readWaMediaFromDisk(owner,msgId);
+    if(diskMedia){
+      waMediaCache.set(cacheKey,diskMedia);
+      res.setHeader('Content-Type',diskMedia.mime);
+      res.setHeader('Cache-Control','private, max-age=300');
+      return res.send(diskMedia.buffer);
     }
     const rawMsg=waRawMediaMsgs.get(cacheKey);
     const imgObj=getWaImageMessage(rawMsg?.message);
@@ -1883,8 +1953,15 @@ async function startAccountBot(ownerPhone){
         if(!liveJid||liveJid==='status@broadcast'||liveJid.endsWith('@newsletter')||liveJid.endsWith('@broadcast'))continue;
 
         const liveText=liveMessageText(msg.message).trim();
-        const liveHasPhoto=!!getWaImageMessage(msg.message);
-        if(liveHasPhoto&&msg.key?.id)storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
+        const liveImg=getWaImageMessage(msg.message);
+        const liveHasPhoto=!!liveImg;
+        if(liveHasPhoto&&msg.key?.id){
+          storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
+          const unwrappedLive=unwrapWaMessage(msg.message);
+          downloadMediaMessage({...msg,message:unwrappedLive},'buffer',{})
+            .then(buf=>{if(buf&&buf.length)cacheWaMedia(ownerPhone,msg.key.id,String(liveImg.mimetype||'image/jpeg').split(';')[0],buf);})
+            .catch(()=>{});
+        }
         if(liveText)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:liveText,hasPhoto:liveHasPhoto,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
         if(msg.key.fromMe)continue;
 
