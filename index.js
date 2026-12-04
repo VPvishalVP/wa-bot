@@ -18,6 +18,7 @@ const app = express();
 const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
 
+app.use('/api/live-chat/send-photo', express.json({ limit: '7mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 const { db, initDb } = require('./db');
@@ -33,6 +34,42 @@ app.get('/background.svg',(req,res)=>res.type('image/svg+xml').sendFile(require(
 
 let currentDashboardOwnerPhone = null;
 const liveChatBuffers=new Map(),liveChatListeners=new Map(),liveContactNames=new Map(),liveWhatsAppNames=new Map(),liveContactNumbers=new Map(),lidToPhoneJid=new Map();
+const waMediaCache = new Map();
+const waRawMediaMsgs = new Map();
+
+function unwrapWaMessage(message) {
+  let m = message || null;
+  for (let i = 0; i < 5 && m; i++) {
+    if (m.ephemeralMessage?.message) m = m.ephemeralMessage.message;
+    else if (m.viewOnceMessage?.message) m = m.viewOnceMessage.message;
+    else if (m.viewOnceMessageV2?.message) m = m.viewOnceMessageV2.message;
+    else if (m.documentWithCaptionMessage?.message) m = m.documentWithCaptionMessage.message;
+    else break;
+  }
+  return m;
+}
+
+function getWaImageMessage(message) {
+  return unwrapWaMessage(message)?.imageMessage || null;
+}
+
+function cacheWaMedia(owner, msgId, mime, buffer) {
+  if (!owner || !msgId || !buffer?.length) return;
+  const k = `${owner}:${msgId}`;
+  waMediaCache.set(k, { mime: mime || 'image/jpeg', buffer: Buffer.from(buffer) });
+  if (waMediaCache.size > 80) {
+    waMediaCache.delete(waMediaCache.keys().next().value);
+  }
+}
+
+function storeRawWaMediaMsg(owner, msgId, rawMsg) {
+  if (!owner || !msgId || !rawMsg) return;
+  const k = `${owner}:${msgId}`;
+  waRawMediaMsgs.set(k, rawMsg);
+  if (waRawMediaMsgs.size > 200) {
+    waRawMediaMsgs.delete(waRawMediaMsgs.keys().next().value);
+  }
+}
 const liveChatSaveTimers = new Map();
 function scheduleSaveLiveChatBuffer(owner) {
   if (liveChatSaveTimers.has(owner)) return;
@@ -125,6 +162,7 @@ function publishLiveChat(owner,item){
     contactName:resolvedSavedName,
     phoneNumber:incomingNumber||numbers.get(item.jid)||'',
     fromMe:!!item.fromMe,
+    ...(item.hasPhoto?{hasPhoto:true}:{}),
     timestamp:Number(item.timestamp)||Date.now(),
     isGroup
   };
@@ -196,7 +234,13 @@ button:disabled{opacity:.45;cursor:not-allowed}
 border:2px dashed #10b981;border-radius:14px;margin-top:14px;min-height:60px;background:#052e16;cursor:pointer;user-select:all;transition:all .2s}
 .code:hover{background:#064e26;border-color:#34d399;box-shadow:0 0 16px rgba(16,185,129,0.3)}
 .note{font-size:12px;color:#aaa;line-height:1.6}
-.chat-layout{display:grid;grid-template-columns:minmax(140px,34%) 1fr;gap:12px;min-height:360px}.chat-contacts,.chat-messages{border:1px solid #444;border-radius:12px;padding:10px;min-width:0}.chat-contacts{max-height:480px;overflow-y:auto;background:rgba(8,8,8,0.65)}.chat-messages{display:flex;flex-direction:column;gap:10px;max-height:480px;overflow-y:auto;background:rgba(5,5,5,0.75);padding:14px}.chat-contacts::-webkit-scrollbar,.chat-messages::-webkit-scrollbar{width:6px}.chat-contacts::-webkit-scrollbar-thumb,.chat-messages::-webkit-scrollbar-thumb{background:#444;border-radius:3px}.bubble{max-width:85%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45}.bubble.in{align-self:flex-start;background:#202c33;color:#e9edef;border:1px solid #374151;border-bottom-left-radius:2px}.bubble.out{align-self:flex-end;background:#005c4b;color:#f0fdf4;border:1px solid #059669;border-bottom-right-radius:2px}.bot-tag{font-size:11px;font-weight:bold;color:#6ee7b7;margin-bottom:4px;display:flex;align-items:center;gap:4px}.message-time{font-size:10px;color:#a7f3d0;text-align:right;margin-top:5px;white-space:nowrap}.chat-compose{display:flex;gap:8px;margin-top:12px}.chat-compose input{margin:0;flex:1;min-width:0}@media(max-width:640px){.chat-layout{grid-template-columns:1fr;min-height:auto}.chat-contacts{max-height:220px}.chat-messages{max-height:380px}}
+.chat-layout{display:grid;grid-template-columns:minmax(140px,34%) 1fr;gap:12px;min-height:360px}.chat-contacts,.chat-messages{border:1px solid #444;border-radius:12px;padding:10px;min-width:0}.chat-contacts{max-height:480px;overflow-y:auto;background:rgba(8,8,8,0.65)}.chat-messages{display:flex;flex-direction:column;gap:10px;max-height:480px;overflow-y:auto;background:rgba(5,5,5,0.75);padding:14px}.chat-contacts::-webkit-scrollbar,.chat-messages::-webkit-scrollbar{width:6px}.chat-contacts::-webkit-scrollbar-thumb,.chat-messages::-webkit-scrollbar-thumb{background:#444;border-radius:3px}.bubble{max-width:85%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45}.bubble.in{align-self:flex-start;background:#202c33;color:#e9edef;border:1px solid #374151;border-bottom-left-radius:2px}.bubble.out{align-self:flex-end;background:#005c4b;color:#f0fdf4;border:1px solid #059669;border-bottom-right-radius:2px}.bot-tag{font-size:11px;font-weight:bold;color:#6ee7b7;margin-bottom:4px;display:flex;align-items:center;gap:4px}.message-time{font-size:10px;color:#a7f3d0;text-align:right;margin-top:5px;white-space:nowrap}.chat-compose{display:flex;gap:8px;margin-top:12px}.chat-compose input{margin:0;flex:1;min-width:0}
+.chat-photo{display:block;max-width:240px;max-height:240px;width:100%;object-fit:cover;border-radius:10px;margin:4px 0 6px;cursor:zoom-in;border:1px solid rgba(255,255,255,.22);transition:transform .15s}
+.chat-photo:hover{transform:scale(1.02);border-color:#10b981}
+.wa-photo-modal{position:fixed;inset:0;z-index:2147483500;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;padding:18px}
+.wa-photo-card{position:relative;width:min(760px,96%);background:rgba(12,12,14,.96);border:1px solid #555;border-radius:18px;padding:18px;text-align:center}
+.wa-photo-img{max-width:100%;max-height:72vh;border-radius:12px;border:1px solid #444;object-fit:contain;background:#000}
+@media(max-width:640px){.chat-layout{grid-template-columns:1fr;min-height:auto}.chat-contacts{max-height:220px}.chat-messages{max-height:380px}}
 pre{white-space:pre-wrap;color:#ddd;font-size:13px}
 footer{text-align:center;color:#777;padding:20px;font-size:12px}
 </style>
@@ -296,10 +340,21 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
     <div id="liveChatMessages" class="chat-messages"><p class="note">Koi live message nahi hai.</p></div>
   </div>
   <div class="chat-compose">
+    <input id="waPhotoFileInput" type="file" accept="image/*" style="display:none">
+    <button type="button" id="waAttachPhotoBtn" onclick="triggerWaPhotoPick()" title="Photo bhejein" style="margin:0;padding:12px 14px">📷</button>
     <input id="liveChatReply" placeholder="Reply likhein (Press Enter to send)..." maxlength="4000" onkeydown="if(event.key==='Enter')sendLiveChatReply()">
     <button type="button" onclick="sendLiveChatReply()">SEND</button>
   </div>
 </section>
+
+<div id="waPhotoViewerModal" class="wa-photo-modal" onclick="if(event.target===this)closeWaPhotoViewer()">
+  <div class="wa-photo-card">
+    <button type="button" onclick="closeWaPhotoViewer()" style="position:absolute;right:14px;top:12px;margin:0;padding:6px 12px;font-size:18px">×</button>
+    <img id="waPhotoViewerImg" class="wa-photo-img" alt="WhatsApp photo preview">
+    <p id="waPhotoViewerCaption" class="note" style="margin:10px 0 8px;color:#fff"></p>
+    <a id="waPhotoViewerDownload" download="whatsapp-photo.jpg" href="#" style="display:inline-block;width:100%;text-decoration:none;background:rgba(16,185,129,0.2);border:1px solid #10b981;color:#6ee7b7;padding:11px 14px;border-radius:10px;font-weight:bold;font-size:13px">⬇ DOWNLOAD PHOTO</a>
+  </div>
+</div>
 
 <section class="panel">
   <h2>📋 AAIRA MENU / STATUS</h2>
@@ -935,10 +990,25 @@ function renderLiveChats(){
       d.appendChild(tag);
     }
 
-    const body=document.createElement('div');
-    body.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45';
-    body.textContent=x.text;
-    d.appendChild(body);
+    if((x.hasPhoto||(x.text&&x.text.startsWith('🖼️ Image')))&&x.id){
+      const mediaUrl='/api/live-chat/media/'+encodeURIComponent(x.id);
+      const img=document.createElement('img');
+      img.className='chat-photo';
+      img.loading='lazy';
+      img.alt='WhatsApp photo';
+      img.src=mediaUrl;
+      img.title='Click to view full photo';
+      img.onclick=function(){openWaPhotoViewer(mediaUrl,x.text);};
+      img.onerror=function(){img.remove();};
+      d.appendChild(img);
+    }
+
+    if(!(x.hasPhoto&&x.text==='🖼️ Image')){
+      const body=document.createElement('div');
+      body.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45';
+      body.textContent=x.text;
+      d.appendChild(body);
+    }
 
     const time=document.createElement('div');
     time.style.cssText=isOut
@@ -988,6 +1058,53 @@ async function sendLiveChatReply(){
     renderLiveChats();
   }catch(e){alert('Server connection failed');}
 }
+function openWaPhotoViewer(src,caption){
+  const m=document.getElementById('waPhotoViewerModal');
+  document.getElementById('waPhotoViewerImg').src=src;
+  document.getElementById('waPhotoViewerDownload').href=src;
+  document.getElementById('waPhotoViewerCaption').textContent=(caption&&caption!=='🖼️ Image')?caption:'';
+  m.style.display='flex';
+}
+function closeWaPhotoViewer(){
+  const m=document.getElementById('waPhotoViewerModal');
+  m.style.display='none';
+  document.getElementById('waPhotoViewerImg').src='';
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeWaPhotoViewer();});
+function triggerWaPhotoPick(){
+  if(!selectedLiveJid){alert('Pehle contact select karein');return;}
+  document.getElementById('waPhotoFileInput').click();
+}
+document.getElementById('waPhotoFileInput').addEventListener('change',async function(e){
+  const file=e.target.files&&e.target.files[0];
+  e.target.value='';
+  if(!file||!selectedLiveJid)return;
+  if(file.size>5*1024*1024){alert('Photo 5 MB se chhota hona chahiye.');return;}
+  const btn=document.getElementById('waAttachPhotoBtn');
+  const captionInput=document.getElementById('liveChatReply');
+  btn.disabled=true;
+  try{
+    const imageDataUrl=await new Promise(function(resolve,reject){
+      const reader=new FileReader();
+      reader.onload=function(){resolve(String(reader.result||''));};
+      reader.onerror=function(){reject(new Error('Photo read nahi hua.'));};
+      reader.readAsDataURL(file);
+    });
+    const r=await fetch('/api/live-chat/send-photo',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({jid:selectedLiveJid,imageDataUrl:imageDataUrl,caption:captionInput.value.trim()})
+    });
+    const d=await r.json();
+    if(!r.ok){alert(d.error||'Photo send nahi hua');return;}
+    captionInput.value='';
+    if(d.item&&!liveChatItems.some(function(x){return x.id===d.item.id;})){
+      liveChatItems.push(d.item);
+      renderLiveChats();
+    }
+  }catch(err){alert('Photo send failed');}
+  finally{btn.disabled=false;}
+});
 syncLiveChatHistory();
 </script>
 </body></html>`;
@@ -1184,6 +1301,61 @@ app.post('/api/live-chat/send',requireWebLogin,async(req,res)=>{
   }catch(e){
     console.error('[LIVE CHAT] Send failed:',e.message);
     res.status(500).json({error:'Message send failed.'});
+  }
+});
+
+app.get('/api/live-chat/media/:msgId',requireWebLogin,async(req,res)=>{
+  try{
+    const owner=canonicalPhone(getWebSession(req).phone);
+    const msgId=String(req.params.msgId||'');
+    if(!msgId)return res.status(400).json({error:'Invalid media id.'});
+    const cacheKey=`${owner}:${msgId}`;
+    const cached=waMediaCache.get(cacheKey);
+    if(cached){
+      res.setHeader('Content-Type',cached.mime);
+      res.setHeader('Cache-Control','private, max-age=300');
+      return res.send(cached.buffer);
+    }
+    const rawMsg=waRawMediaMsgs.get(cacheKey);
+    const imgObj=getWaImageMessage(rawMsg?.message);
+    if(!rawMsg||!imgObj)return res.status(404).json({error:'Photo not found or expired.'});
+    const unwrapped=unwrapWaMessage(rawMsg.message);
+    const buf=await downloadMediaMessage({...rawMsg,message:unwrapped},'buffer',{});
+    if(!buf||!buf.length)return res.status(404).json({error:'Photo download failed.'});
+    const mime=String(imgObj.mimetype||'image/jpeg').split(';')[0];
+    cacheWaMedia(owner,msgId,mime,buf);
+    res.setHeader('Content-Type',mime);
+    res.setHeader('Cache-Control','private, max-age=300');
+    res.send(buf);
+  }catch(e){
+    console.error('[LIVE CHAT] Media load failed:',e.message);
+    res.status(502).json({error:'Photo load failed.'});
+  }
+});
+
+app.post('/api/live-chat/send-photo',requireWebLogin,async(req,res)=>{
+  const owner=canonicalPhone(getWebSession(req).phone);
+  const jid=String(req.body.jid||'');
+  const caption=String(req.body.caption||'').trim().slice(0,1000);
+  if(!/^(\d{8,20}@(s\.whatsapp\.net|lid)|[0-9_\-]+@g\.us)$/.test(jid))return res.status(400).json({error:'Contact address invalid.'});
+  const dataUrl=String(req.body.imageDataUrl||'');
+  const match=/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl);
+  if(!match)return res.status(400).json({error:'Valid image (PNG/JPG/WEBP/GIF) chunein.'});
+  const mime=match[1].toLowerCase()==='image/jpg'?'image/jpeg':match[1].toLowerCase();
+  const buf=Buffer.from(match[2],'base64');
+  if(!buf.length||buf.length>5*1024*1024)return res.status(400).json({error:'Photo 5 MB se kam hona chahiye.'});
+  const socket=accountSockets.get(owner);
+  if(!socket||accountStatus.get(owner)!=='Connected')return res.status(503).json({error:'WhatsApp disconnected.'});
+  try{
+    const sent=await socket.sendMessage(jid,{image:buf,mimetype:mime,caption:caption||undefined});
+    const msgId=sent?.key?.id||require('crypto').randomUUID();
+    cacheWaMedia(owner,msgId,mime,buf);
+    const item={id:msgId,jid,text:caption||'🖼️ Image',hasPhoto:true,fromMe:true,timestamp:Date.now()};
+    publishLiveChat(owner,item);
+    res.json({success:true,item});
+  }catch(e){
+    console.error('[LIVE CHAT] Photo send failed:',e.message);
+    res.status(500).json({error:'Photo send failed.'});
   }
 });
 
@@ -1693,7 +1865,9 @@ async function startAccountBot(ownerPhone){
         if(!jid||jid==='status@broadcast'||jid.endsWith('@newsletter')||jid.endsWith('@broadcast'))continue;
         const text=liveMessageText(msg.message);
         if(!text)continue;
-        publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        const histHasPhoto=!!getWaImageMessage(msg.message);
+        if(histHasPhoto&&msg.key?.id)storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
+        publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text,hasPhoto:histHasPhoto,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
       }
     });
 
@@ -1709,7 +1883,9 @@ async function startAccountBot(ownerPhone){
         if(!liveJid||liveJid==='status@broadcast'||liveJid.endsWith('@newsletter')||liveJid.endsWith('@broadcast'))continue;
 
         const liveText=liveMessageText(msg.message).trim();
-        if(liveText)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:liveText,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        const liveHasPhoto=!!getWaImageMessage(msg.message);
+        if(liveHasPhoto&&msg.key?.id)storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
+        if(liveText)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:liveText,hasPhoto:liveHasPhoto,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
         if(msg.key.fromMe)continue;
 
         // Strict Personal-Only Gate: Completely ignore Groups, Status broadcasts/reactions/replies, Newsletters, and broadcast participants for AI smart replies
@@ -1824,6 +2000,7 @@ async function startAccountBot(ownerPhone){
                 const imageBuffer=await downloadMediaMessage({...msg,message:visionMessage},'buffer',{});
                 if(imageBuffer&&imageBuffer.length){
                   const mimeType=String(incomingImage.mimetype||'image/jpeg').split(';')[0];
+                  cacheWaMedia(ownerPhone,msg.key?.id,mimeType,imageBuffer);
                   imageDataUrl='data:'+mimeType+';base64,'+imageBuffer.toString('base64');
                 }
               }catch(imageError){console.error('[GROQ] WhatsApp image download failed:',imageError.message);}
