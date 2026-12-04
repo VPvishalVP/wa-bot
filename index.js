@@ -1121,7 +1121,7 @@ async function readFileAsCompressedDataUrl(file){
     reader.onerror=function(){reject(new Error('Photo read nahi hua.'));};
     reader.readAsDataURL(file);
   });
-  if(file.size<=1400*1024&&/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(rawUrl)){
+  if(file.size<=1400*1024&&rawUrl.indexOf('data:image/')===0&&rawUrl.indexOf(';base64,')>0){
     return rawUrl;
   }
   return await new Promise(function(resolve){
