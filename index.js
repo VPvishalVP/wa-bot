@@ -494,6 +494,16 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
   <div id="myAairaSupportTickets" style="margin-top:12px;white-space:normal"></div>
 </section>
 
+<section class="panel">
+  <h2>📋 AAIRA MENU / STATUS</h2>
+  <pre>!ping  — Check bot reply
+!menu  — Show commands
+Welcome message — First message from each sender
+AAIRA AI assistant smart replies</pre>
+  <p class="note">Dashboard theme: Gothic Dark • Black & White • Silver glow</p>
+</section>
+</div>
+
 <section class="panel" id="liveChatPanel" style="display:none">
   <div class="row" style="margin-bottom:10px">
     <button type="button" onclick="backToMainDashboard()" style="flex:1">← BACK TO DASHBOARD</button>
@@ -530,16 +540,6 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
     <p id="waPhotoViewerCaption" class="note" style="margin:10px 0 8px;color:#fff"></p>
     <a id="waPhotoViewerDownload" download="whatsapp-photo.jpg" href="#" style="display:inline-block;width:100%;text-decoration:none;background:rgba(16,185,129,0.2);border:1px solid #10b981;color:#6ee7b7;padding:11px 14px;border-radius:10px;font-weight:bold;font-size:13px">⬇ DOWNLOAD PHOTO</a>
   </div>
-</div>
-
-<section class="panel">
-  <h2>📋 AAIRA MENU / STATUS</h2>
-  <pre>!ping  — Check bot reply
-!menu  — Show commands
-Welcome message — First message from each sender
-AAIRA AI assistant smart replies</pre>
-  <p class="note">Dashboard theme: Gothic Dark • Black & White • Silver glow</p>
-</section>
 </div>
 
 <div id="tgUserView" style="display:none">
