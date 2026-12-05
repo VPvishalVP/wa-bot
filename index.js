@@ -1779,8 +1779,8 @@ async function startAccountBot(ownerPhone){
       defaultQueryTimeoutMs:60000,
       retryRequestDelayMs:300,
       maxMsgRetryCount:3,
-      syncFullHistory:true,
-      browser:Browsers.macOS('Desktop'),
+      syncFullHistory:false,
+      browser:Browsers.ubuntu('Chrome'),
       getMessage: async (key) => {
         return recentMessagesStore.get(key.id) || undefined;
       }
