@@ -345,6 +345,9 @@ header{text-align:center;padding:25px 10px}
 .bot-switch-btn.active-platform{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7;box-shadow:0 0 14px rgba(16,185,129,0.25)}
 .tg-folder-btn{flex:1;padding:7px 9px;font-size:12px;margin:0}
 .tg-folder-btn.active-folder{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7}
+.pw-wrap{display:flex;gap:8px;align-items:center;margin:8px 0 12px}
+.pw-wrap input{margin:0;flex:1;min-width:0}
+.eye-btn{margin:0;min-width:48px;padding:12px 10px;font-size:15px}
 .panel{background:rgba(15,15,15,.58);border:1px solid #555;border-radius:18px;
 padding:22px;margin:16px 0;box-shadow:0 0 22px rgba(255,255,255,.06)}
 h2{font-size:17px;letter-spacing:1.5px;margin:0 0 16px;color:#eee}
@@ -376,7 +379,7 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
 </head>
 <body>
 <section id="welcomeGate" style="position:fixed;inset:0;z-index:100;background:linear-gradient(rgba(0,0,0,.48),rgba(0,0,0,.68)),url('/anime-bg.jpg') center center / cover no-repeat;display:flex;align-items:center;justify-content:center;padding:18px"><div class="panel" style="width:min(440px,100%);margin:0;text-align:center"><div class="logo" style="font-size:30px;letter-spacing:3px">VIHUHUHU KA</div><h2 style="font-size:25px;margin:12px 0;text-shadow:0 0 14px #ddd">✦ AAIRA BOT ✦</h2><p class="note" style="font-size:14px">WELCOME TO AAIRA WHATSAPP BOT</p><a id="welcomeStartButton" href="#authGate" role="button" style="display:block;background:rgba(8,8,8,.58);color:#fff;border:1px solid #aaa;border-radius:10px;padding:12px 16px;margin:18px 4px 4px;cursor:pointer;font-weight:bold;text-decoration:none;font-size:16px;width:100%">✨ START / REGISTER</a></div></section>
-<section id="authGate" style="position:fixed;inset:0;z-index:99;background:linear-gradient(rgba(0,0,0,.48),rgba(0,0,0,.62)),url('/anime-bg.jpg') center center / cover no-repeat;display:none;align-items:center;justify-content:center;padding:18px"><div class="panel" style="width:min(440px,100%);margin:0"><h2>🔐 AAIRA ACCOUNT</h2><p class="note">Mobile number aur password se login karein ya account banayein.</p><label>Mobile number (10 digit ya country code ke saath)</label><input id="authPhone" inputmode="numeric" placeholder="0123456789 ya 910123456789"><label>Password (minimum 6 characters)</label><input id="authPassword" type="password" minlength="6" maxlength="64" placeholder="Password"><div class="row"><button type="button" id="loginButton" onclick="window.authAction('login')">LOGIN</button><button type="button" id="registerButton" onclick="window.authAction('register')">REGISTER</button></div><button onclick="forgotAccount()" style="width:100%">FORGOT PASSWORD? DELETE ACCOUNT DATA</button><p id="authMessage" class="note"></p></div></section>
+<section id="authGate" style="position:fixed;inset:0;z-index:99;background:linear-gradient(rgba(0,0,0,.48),rgba(0,0,0,.62)),url('/anime-bg.jpg') center center / cover no-repeat;display:none;align-items:center;justify-content:center;padding:18px"><div class="panel" style="width:min(440px,100%);margin:0"><h2>🔐 AAIRA ACCOUNT</h2><p class="note">Mobile number aur password se login karein ya account banayein.</p><label>Mobile number (10 digit ya country code ke saath)</label><input id="authPhone" inputmode="numeric" placeholder="0123456789 ya 910123456789"><label>Password (minimum 6 characters)</label><div class="pw-wrap"><input id="authPassword" type="password" minlength="6" maxlength="64" placeholder="Password"><button type="button" class="eye-btn" onclick="togglePwEye('authPassword',this)" aria-label="Show or hide password">👁</button></div><div class="row"><button type="button" id="loginButton" onclick="window.authAction('login')">LOGIN</button><button type="button" id="registerButton" onclick="window.authAction('register')">REGISTER</button></div><button onclick="forgotAccount()" style="width:100%">FORGOT PASSWORD? DELETE ACCOUNT DATA</button><p id="authMessage" class="note"></p></div></section>
 <div class="wrap">
 <header id="mainHeader">
   <div class="logo">AAIRA ✦</div>
@@ -547,7 +550,7 @@ AAIRA AI assistant smart replies</pre>
         </div>
         <div id="tgStep2fa" style="display:none">
           <label>Telegram Two-Step Verification (2FA) Password</label>
-          <input id="tg2faInp" type="password" placeholder="Telegram 2FA password">
+          <div class="pw-wrap"><input id="tg2faInp" type="password" placeholder="Telegram 2FA password"><button type="button" class="eye-btn" onclick="togglePwEye('tg2faInp',this)" aria-label="Show or hide 2FA password">👁</button></div>
           <div class="row">
             <button type="button" id="tgVerify2faBtn" onclick="tgVerify2fa()" style="background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7">🔓 VERIFY 2FA</button>
             <button type="button" onclick="tgResetSteps()">← CANCEL</button>
@@ -598,6 +601,7 @@ AAIRA AI assistant smart replies</pre>
 <footer>AAIRA • Gothic Dark Theme</footer>
 </div>
 <script>
+function togglePwEye(id,btn){const inp=document.getElementById(id);if(!inp)return;const show=inp.type==='password';inp.type=show?'text':'password';if(btn)btn.textContent=show?'🙈':'👁';}
 function openRegister(){const welcome=document.getElementById("welcomeGate");const gate=document.getElementById("authGate");if(welcome){welcome.style.setProperty("display","none","important");welcome.setAttribute("aria-hidden","true");}if(gate){gate.style.setProperty("display","flex","important");gate.style.setProperty("visibility","visible","important");gate.style.setProperty("opacity","1","important");gate.setAttribute("aria-hidden","false");gate.style.zIndex="2147483647";}const phone=document.getElementById("authPhone");if(phone){phone.focus();}return false;}
 window.openRegister=openRegister;
 const welcomeStart=document.getElementById("welcomeStartButton");
@@ -1426,7 +1430,7 @@ function switchUserPlatform(platform){
   document.getElementById('waMainCards').style.display=isTg?'none':'block';
   document.getElementById('liveChatPanel').style.display='none';
   document.getElementById('tgUserView').style.display=isTg?'block':'none';
-  if(isTg){tgRefreshStatus();}else{backToMainDashboard();}
+  if(isTg){tgRefreshStatus();}else{if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}backToMainDashboard();}
 }
 async function tgApi(path,body){
   const r=await fetch('/api/tg'+path,{
