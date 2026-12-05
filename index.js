@@ -332,28 +332,31 @@ const dashboardHtml = `<!DOCTYPE html>
 <title>AAIRA | WhatsApp &amp; Telegram Assistant</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;color:#f4f4f4;font-family:Arial,sans-serif;
-background:linear-gradient(rgba(0,0,0,.30),rgba(0,0,0,.40)),url("/anime-bg.jpg") center center / cover no-repeat;background-color:#050505}
+body{margin:0;min-height:100vh;color:#f4f4f4;font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
+background:linear-gradient(rgba(0,0,0,.42),rgba(0,0,0,.58)),url("/anime-bg.jpg") center center / cover fixed no-repeat;background-color:#050505}
 body:has(#authGate:target) #welcomeGate{display:none!important}#authGate:target{display:flex!important;visibility:visible!important;opacity:1!important;z-index:2147483647!important}body:before{content:"";position:fixed;inset:0;pointer-events:none;
 background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.045) 50%,transparent 65%)}
-.wrap{display:none;width:min(940px,94%);margin:30px auto}
-header{text-align:center;padding:25px 10px}
-.logo{font-size:38px;font-weight:900;letter-spacing:5px;text-shadow:0 0 18px #ddd}
-.subtitle{color:#aaa;letter-spacing:2px;margin-top:8px}
-.bot-switch-bar{display:flex;gap:10px;max-width:460px;margin:14px auto 8px}
-.bot-switch-btn{flex:1;padding:12px 14px;font-size:14px;border:1px solid #555;border-radius:12px;background:rgba(10,10,12,.72);color:#ddd}
-.bot-switch-btn.active-platform{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7;box-shadow:0 0 14px rgba(16,185,129,0.25)}
+.wrap{display:none;width:min(960px,94%);margin:22px auto 36px}
+header{text-align:center;padding:18px 10px 10px}
+.logo{font-size:38px;font-weight:900;letter-spacing:5px;text-shadow:0 0 22px rgba(255,255,255,.35)}
+.subtitle{color:#cbd5e1;letter-spacing:2.5px;margin-top:6px;font-size:12px}
+.bot-switch-bar{display:flex;gap:10px;max-width:480px;margin:14px auto 8px}
+.bot-switch-btn{flex:1;padding:12px 14px;font-size:14px;border:1px solid rgba(255,255,255,.22);border-radius:12px;background:rgba(12,12,16,.78);color:#e2e8f0}
+.bot-switch-btn.active-platform{background:linear-gradient(135deg,rgba(16,185,129,0.28),rgba(6,78,59,0.52));border-color:#10b981;color:#6ee7b7;box-shadow:0 0 18px rgba(16,185,129,0.28)}
 .dual-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.dual-card{border:1px solid #555;border-radius:14px;padding:14px;background:rgba(10,10,12,0.72);display:flex;flex-direction:column;gap:8px;transition:.2s}
-.dual-card.active-platform-card{border-color:#10b981;box-shadow:0 0 16px rgba(16,185,129,0.22);background:rgba(6,46,32,0.42)}
+.dual-card{border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:16px;background:rgba(10,12,16,0.78);display:flex;flex-direction:column;gap:9px;transition:.2s;cursor:pointer}
+.dual-card:hover{border-color:rgba(255,255,255,.45);transform:translateY(-2px)}
+.dual-card.active-platform-card{border-color:#10b981;box-shadow:0 0 20px rgba(16,185,129,0.24);background:linear-gradient(145deg,rgba(6,46,32,0.55),rgba(10,16,20,0.85))}
+.btn-on{background:linear-gradient(135deg,rgba(6,95,70,.72),rgba(4,47,46,.86));border-color:#10b981;color:#a7f3d0}
+.btn-off{background:linear-gradient(135deg,rgba(127,29,29,.58),rgba(40,10,10,.82));border-color:#ef4444;color:#fecaca}
 @media(max-width:600px){.dual-grid{grid-template-columns:1fr}}
 .tg-folder-btn{flex:1;padding:7px 9px;font-size:12px;margin:0}
 .tg-folder-btn.active-folder{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7}
 .pw-wrap{display:flex;gap:8px;align-items:center;margin:8px 0 12px}
 .pw-wrap input{margin:0;flex:1;min-width:0}
 .eye-btn{margin:0;min-width:48px;padding:12px 10px;font-size:15px}
-.panel{background:rgba(15,15,15,.58);border:1px solid #555;border-radius:18px;
-padding:22px;margin:16px 0;box-shadow:0 0 22px rgba(255,255,255,.06)}
+.panel{background:rgba(12,14,18,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.16);border-radius:18px;
+padding:20px;margin:14px 0;box-shadow:0 12px 32px rgba(0,0,0,.5)}
 h2{font-size:17px;letter-spacing:1.5px;margin:0 0 16px;color:#eee}
 .status{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .pill{border:1px solid #777;border-radius:30px;padding:8px 14px;font-size:13px}
@@ -401,15 +404,15 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
 <section class="panel" id="dualBotHome" style="padding:16px">
   <div class="status" style="margin-bottom:10px"><h2 style="margin:0">⚡ AAPKE 2 BOT OPTIONS</h2><span id="loggedAccountLine" class="note" style="font-size:12px;color:#6ee7b7">Account loading...</span></div>
   <div class="dual-grid">
-    <div id="optWaCard" class="dual-card active-platform-card">
-      <div class="status"><b>💬 WHATSAPP</b><span id="optWaStatus" class="pill red" style="padding:4px 10px;font-size:12px">Checking...</span></div>
+    <div id="optWaCard" class="dual-card active-platform-card" onclick="switchUserPlatform('wa')">
+      <div class="status"><b style="font-size:15px">💬 WHATSAPP</b><span id="optWaStatus" class="pill red" style="padding:4px 10px;font-size:12px">Checking...</span></div>
       <div id="optWaMeta" class="note">Bot: ... · Auto-Reply: ...</div>
-      <button type="button" onclick="switchUserPlatform('wa')" style="margin:2px 0 0;width:100%">OPEN WHATSAPP PANEL</button>
+      <button type="button" id="optWaOpenBtn" onclick="event.stopPropagation();switchUserPlatform('wa')" class="btn-on" style="margin:2px 0 0;width:100%">OPEN WHATSAPP PANEL</button>
     </div>
-    <div id="optTgCard" class="dual-card">
-      <div class="status"><b>✈️ TELEGRAM</b><span id="optTgStatus" class="pill red" style="padding:4px 10px;font-size:12px">Checking...</span></div>
+    <div id="optTgCard" class="dual-card" onclick="switchUserPlatform('tg')">
+      <div class="status"><b style="font-size:15px">✈️ TELEGRAM</b><span id="optTgStatus" class="pill red" style="padding:4px 10px;font-size:12px">Checking...</span></div>
       <div id="optTgMeta" class="note">Bot: ... · Auto-Reply: ...</div>
-      <button type="button" onclick="switchUserPlatform('tg')" style="margin:2px 0 0;width:100%">OPEN TELEGRAM PANEL</button>
+      <button type="button" id="optTgOpenBtn" onclick="event.stopPropagation();switchUserPlatform('tg')" style="margin:2px 0 0;width:100%">OPEN TELEGRAM PANEL</button>
     </div>
   </div>
 </section>
@@ -419,8 +422,8 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
   <div id="waIdentity" class="note" style="margin-top:12px;display:none;background:#111;padding:12px;border-radius:10px;border-left:3px solid #10b981"><b id="waProfileName" style="color:#6ee7b7"></b><div id="waProfileNumber" style="margin-top:4px"></div><div id="waDeviceName" style="margin-top:4px;color:#aaa"></div></div>
   <div class="status" style="margin-top:10px"><span>Bot Status</span><span id="bot" class="pill">Checking...</span></div>
   <div class="status" style="margin-top:10px"><span>Auto Reply</span><span id="auto" class="pill">Checking...</span></div>
-  <div class="row" style="margin-top:15px"><button type="button" onclick="toggleBot('on')">BOT ON</button><button type="button" onclick="toggleBot('off')">BOT OFF</button></div>
-  <div class="row"><button type="button" onclick="toggleAuto('on')">AUTO-REPLY ON</button><button type="button" onclick="toggleAuto('off')">AUTO-REPLY OFF</button></div>
+  <div class="row" style="margin-top:15px"><button type="button" class="btn-on" onclick="toggleBot('on')">BOT ON</button><button type="button" class="btn-off" onclick="toggleBot('off')">BOT OFF</button></div>
+  <div class="row"><button type="button" class="btn-on" onclick="toggleAuto('on')">AUTO-REPLY ON</button><button type="button" class="btn-off" onclick="toggleAuto('off')">AUTO-REPLY OFF</button></div>
   <div class="row" style="margin-top:10px">
     <button onclick="refreshStatus()" style="width:100%">↻ REFRESH STATUS</button>
   </div>
@@ -539,8 +542,8 @@ AAIRA AI assistant smart replies</pre>
         </div>
         <div class="status" style="margin-top:10px"><span>Bot Status</span><span id="tgBotPill" class="pill red">OFF ❌</span></div>
         <div class="status" style="margin-top:10px"><span>Auto Reply</span><span id="tgAutoPill" class="pill red">OFF ❌</span></div>
-        <div class="row" style="margin-top:15px"><button type="button" onclick="tgSetBot(true)">BOT ON</button><button type="button" onclick="tgSetBot(false)">BOT OFF</button></div>
-        <div class="row"><button type="button" onclick="tgSetAuto(true)">AUTO-REPLY ON</button><button type="button" onclick="tgSetAuto(false)">AUTO-REPLY OFF</button></div>
+        <div class="row" style="margin-top:15px"><button type="button" class="btn-on" onclick="tgSetBot(true)">BOT ON</button><button type="button" class="btn-off" onclick="tgSetBot(false)">BOT OFF</button></div>
+        <div class="row"><button type="button" class="btn-on" onclick="tgSetAuto(true)">AUTO-REPLY ON</button><button type="button" class="btn-off" onclick="tgSetAuto(false)">AUTO-REPLY OFF</button></div>
         <div class="row" style="margin-top:10px">
           <button type="button" id="tgDisconnectBtn" onclick="tgDisconnectSession()" style="display:none;background:rgba(45,15,15,0.7);border-color:#dc2626;color:#fca5a5">🔌 DISCONNECT TELEGRAM</button>
         </div>
@@ -1465,6 +1468,9 @@ function switchUserPlatform(platform){
   const waC=document.getElementById('optWaCard'),tgC=document.getElementById('optTgCard');
   if(waC)waC.classList.toggle('active-platform-card',!isTg);
   if(tgC)tgC.classList.toggle('active-platform-card',isTg);
+  const waB=document.getElementById('optWaOpenBtn'),tgB=document.getElementById('optTgOpenBtn');
+  if(waB){waB.className=!isTg?'btn-on':'';waB.textContent=!isTg?'✓ WHATSAPP ACTIVE':'OPEN WHATSAPP PANEL';}
+  if(tgB){tgB.className=isTg?'btn-on':'';tgB.textContent=isTg?'✓ TELEGRAM ACTIVE':'OPEN TELEGRAM PANEL';}
   document.getElementById('waHeaderActions').style.display=isTg?'none':'flex';
   document.getElementById('waMainCards').style.display=isTg?'none':'block';
   document.getElementById('liveChatPanel').style.display='none';
