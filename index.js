@@ -502,43 +502,12 @@ AAIRA AI assistant smart replies</pre>
 </div>
 
 <div id="tgUserView" style="display:none">
-  <section class="panel" id="tgAuthCard" style="display:none">
-    <h2>✈️ LINK / LOGIN TELEGRAM BOT</h2>
-    <p class="note">Apne isi WhatsApp dashboard ke andar Telegram bot use karne ke liye ek baar Telegram account login ya create karein.</p>
-    <div class="row" style="margin:10px 0">
-      <button type="button" id="tgModeLoginBtn" onclick="setTgAuthMode('login')" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">LOGIN</button>
-      <button type="button" id="tgModeRegBtn" onclick="setTgAuthMode('register')">REGISTER NEW</button>
-    </div>
-    <div id="tgLoginBox">
-      <label>Username ya 10-digit mobile number</label>
-      <input id="tgLoginId" placeholder="Username ya 10-digit number">
-      <label>Password</label>
-      <input id="tgLoginPass" type="password" placeholder="Password">
-      <button type="button" id="tgLoginSubmitBtn" onclick="tgLoginAction()" style="width:100%">LOGIN TELEGRAM ACCOUNT ↗</button>
-    </div>
-    <div id="tgRegBox" style="display:none">
-      <label>Full Name</label>
-      <input id="tgRegName" maxlength="60" placeholder="Apna naam">
-      <label>10-digit Mobile Number (+91 auto)</label>
-      <input id="tgRegPhone" inputmode="numeric" maxlength="10" placeholder="9876543210">
-      <label>Username (3-24 chars: a-z, 0-9, _)</label>
-      <input id="tgRegUser" maxlength="24" placeholder="username">
-      <label>Password (min 8 chars)</label>
-      <input id="tgRegPass" type="password" minlength="8" placeholder="Kam se kam 8 akshar">
-      <label>Confirm Password</label>
-      <input id="tgRegPass2" type="password" minlength="8" placeholder="Dobara password">
-      <button type="button" id="tgRegSubmitBtn" onclick="tgRegisterAction()" style="width:100%">CREATE &amp; OPEN TELEGRAM BOT ↗</button>
-    </div>
-    <p id="tgAuthMsg" class="note" style="color:#fca5a5;margin-top:8px"></p>
-  </section>
-
-  <div id="tgMainPanel" style="display:none">
+  <div id="tgMainPanel">
     <div id="tgMainCards">
       <section class="panel">
         <div class="row" style="margin-bottom:12px">
           <button type="button" onclick="openTgLiveDashboard()" style="flex:2;background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7;font-size:15px">💬 LIVE TELEGRAM</button>
           <button type="button" onclick="tgRefreshStatus()" style="flex:1">↻ REFRESH</button>
-          <button type="button" onclick="tgUnlinkPanelAccount()" style="flex:1;background:rgba(45,15,15,0.7);border-color:#dc2626;color:#fca5a5">🚪 SWITCH TG</button>
         </div>
         <div class="status"><h2>TELEGRAM CONNECTION</h2><span id="tgConnPill" class="pill red">Disconnected ❌</span></div>
         <div id="tgIdentityBox" class="note" style="margin-top:12px;display:none;background:#111;padding:12px;border-radius:10px;border-left:3px solid #10b981">
@@ -690,11 +659,8 @@ async function refreshStatus(){
       if(waInput && !waInput.value && d.ownerPhone) waInput.value=d.ownerPhone;
       if(d.ownerPhone){
         window.__waOwnerPhone=d.ownerPhone;
-        const p10=String(d.ownerPhone).replace(/[^0-9]/g,'').slice(-10);
-        const trp=document.getElementById('tgRegPhone');
-        if(trp&&!trp.value&&p10.length===10)trp.value=p10;
-        const tli=document.getElementById('tgLoginId');
-        if(tli&&!tli.value&&p10.length===10)tli.value=p10;
+        const tp=document.getElementById('tgPhoneInp');
+        if(tp&&!tp.value)tp.value=d.ownerPhone;
       }
     }
     const c=document.getElementById('connection');
@@ -1471,61 +1437,12 @@ async function tgApi(path,body){
     body:body!==undefined?JSON.stringify(body):undefined
   });
   const d=await r.json().catch(()=>({}));
-  if(r.status===401&&path!=='/login'&&path!=='/register'){
-    document.getElementById('tgAuthCard').style.display='block';
-    document.getElementById('tgMainPanel').style.display='none';
-  }
   if(!r.ok)throw new Error(d.error||('Request failed ('+r.status+')'));
   return d;
-}
-function setTgAuthMode(mode){
-  const reg=mode==='register';
-  document.getElementById('tgLoginBox').style.display=reg?'none':'block';
-  document.getElementById('tgRegBox').style.display=reg?'block':'none';
-  document.getElementById('tgModeLoginBtn').style.cssText=reg?'':'background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7';
-  document.getElementById('tgModeRegBtn').style.cssText=reg?'background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7':'';
-  document.getElementById('tgAuthMsg').textContent='';
-}
-async function tgLoginAction(){
-  const btn=document.getElementById('tgLoginSubmitBtn'),msg=document.getElementById('tgAuthMsg');
-  btn.disabled=true;msg.textContent='⏳ Telegram account login ho raha hai...';
-  try{
-    await tgApi('/login',{identifier:document.getElementById('tgLoginId').value.trim(),password:document.getElementById('tgLoginPass').value});
-    document.getElementById('tgLoginPass').value='';
-    msg.textContent='';
-    await tgRefreshStatus();
-  }catch(e){msg.textContent='❌ '+e.message;}
-  finally{btn.disabled=false;}
-}
-async function tgRegisterAction(){
-  const btn=document.getElementById('tgRegSubmitBtn'),msg=document.getElementById('tgAuthMsg');
-  const pw=document.getElementById('tgRegPass').value,pw2=document.getElementById('tgRegPass2').value;
-  if(pw!==pw2){msg.textContent='❌ Dono password match nahi kar rahe.';return;}
-  btn.disabled=true;msg.textContent='⏳ Telegram account banaya ja raha hai...';
-  try{
-    await tgApi('/register',{
-      name:document.getElementById('tgRegName').value.trim(),
-      phone:document.getElementById('tgRegPhone').value.replace(/[^0-9]/g,'').slice(0,10),
-      username:document.getElementById('tgRegUser').value.trim(),
-      password:pw,confirmPassword:pw2
-    });
-    document.getElementById('tgRegPass').value='';document.getElementById('tgRegPass2').value='';
-    msg.textContent='';
-    await tgRefreshStatus();
-  }catch(e){msg.textContent='❌ '+e.message;}
-  finally{btn.disabled=false;}
-}
-async function tgUnlinkPanelAccount(){
-  if(!confirm('Kisi aur Telegram account se login karne ke liye switch karein?'))return;
-  try{await tgApi('/logout',{});}catch(_){}
-  if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}
-  document.getElementById('tgMainPanel').style.display='none';
-  document.getElementById('tgAuthCard').style.display='block';
 }
 async function tgRefreshStatus(){
   try{
     const d=await tgApi('/me');
-    document.getElementById('tgAuthCard').style.display='none';
     document.getElementById('tgMainPanel').style.display='block';
     const u=d.user||{};
     document.getElementById('tgDisplayNameInp').value=d.displayName||u.name||u.username||'VIHUHUHU';
@@ -1545,16 +1462,16 @@ async function tgRefreshStatus(){
     if(connected){
       document.getElementById('tgIdName').textContent='Linked Account: '+(u.telegram.firstName||u.name||'Telegram User');
       document.getElementById('tgIdHandle').textContent=(u.telegram.username?'@'+u.telegram.username+' · ':'')+(u.telegram.phone||'');
-      document.getElementById('tgIdAccount').textContent='TG User: @'+(u.username||'')+(u.phone?' · '+u.phone:'');
+      document.getElementById('tgIdAccount').textContent='AAIRA Account: +'+(window.__waOwnerPhone||u.phone||'');
     }else if(!document.getElementById('tgPhoneInp').value&&(u.phone||window.__waOwnerPhone)){
       document.getElementById('tgPhoneInp').value=u.phone||window.__waOwnerPhone;
     }
     const bp=document.getElementById('tgBotPill');bp.textContent=d.botActive!==false?'ON ✅':'OFF ❌';bp.className='pill '+(d.botActive!==false?'green':'red');
     const ap=document.getElementById('tgAutoPill');ap.textContent=d.autoReply?'ON ✅':'OFF ❌';ap.className='pill '+(d.autoReply?'green':'red');
     await tgLoadChats();
-  }catch(_){
-    document.getElementById('tgAuthCard').style.display='block';
-    document.getElementById('tgMainPanel').style.display='none';
+  }catch(e){
+    document.getElementById('tgMainPanel').style.display='block';
+    document.getElementById('tgPairErr').textContent='Telegram status error: '+(e&&e.message?e.message:'Retry');
   }
 }
 async function tgSetBot(enabled){try{await tgApi('/telegram/bot-toggle',{enabled});await tgRefreshStatus();}catch(e){alert(e.message);}}
@@ -2100,31 +2017,62 @@ async function clearTgUserCookie(owner) {
   } catch {}
 }
 
+async function ensureTgSsoCookie(owner, forceRefresh = false) {
+  owner = canonicalPhone(owner);
+  if (!forceRefresh) {
+    const existing = await getTgUserCookie(owner);
+    if (existing) return existing;
+  }
+  const ssoSecret = String(process.env.AAIRA_SSO_SECRET || '').trim();
+  if (ssoSecret.length < 32) {
+    throw new Error('Telegram dashboard SSO secret missing (AAIRA_SSO_SECRET).');
+  }
+  const displayName = String(await aairaAuth.getDisplayName(owner).catch(() => 'VIHUHUHU')).trim().slice(0, 40) || 'VIHUHUHU';
+  const ts = String(Date.now());
+  const sig = require('crypto').createHmac('sha256', ssoSecret).update(`${ts}:${owner}:${displayName}`).digest('hex');
+  const r = await fetch(TG_BOT_USER_BASE + '/api/sso/bridge', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-aaira-sso-ts': ts,
+      'x-aaira-sso-sig': sig
+    },
+    body: JSON.stringify({ phone: owner, displayName }),
+    signal: AbortSignal.timeout(15000)
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    throw new Error(d.error || 'Telegram dashboard SSO failed');
+  }
+  const setCookie = typeof r.headers.getSetCookie === 'function'
+    ? r.headers.getSetCookie().join('; ')
+    : (r.headers.get('set-cookie') || '');
+  const m = /aaira_session=([^;]+)/.exec(setCookie);
+  if (!m || !m[1]) throw new Error('Telegram session cookie missing from SSO bridge');
+  const cookie = 'aaira_session=' + m[1];
+  await setTgUserCookie(owner, cookie);
+  return cookie;
+}
+
 async function proxyTgJson(req, res, tgPath, method = 'GET') {
   try {
     const owner = canonicalPhone(getWebSession(req).phone);
-    const cookie = await getTgUserCookie(owner);
-    const headers = {};
-    if (cookie) headers.cookie = cookie;
-    if (method === 'POST') headers['Content-Type'] = 'application/json';
-    const r = await fetch(TG_BOT_USER_BASE + tgPath, {
-      method,
-      headers,
-      body: method === 'POST' ? JSON.stringify(req.body || {}) : undefined,
-      signal: AbortSignal.timeout(25000)
-    });
-    const setCookie = typeof r.headers.getSetCookie === 'function'
-      ? r.headers.getSetCookie().join('; ')
-      : (r.headers.get('set-cookie') || '');
-    const m = /aaira_session=([^;]+)/.exec(setCookie);
-    if (m && m[1]) {
-      await setTgUserCookie(owner, 'aaira_session=' + m[1]);
-    }
-    if (r.status === 401 && tgPath !== '/api/login' && tgPath !== '/api/register') {
+    let cookie = await ensureTgSsoCookie(owner, false);
+    const sendReq = (ck) => {
+      const headers = { cookie: ck };
+      if (method === 'POST') headers['Content-Type'] = 'application/json';
+      return fetch(TG_BOT_USER_BASE + tgPath, {
+        method,
+        headers,
+        body: method === 'POST' ? JSON.stringify(req.body || {}) : undefined,
+        signal: AbortSignal.timeout(25000)
+      });
+    };
+    let r = await sendReq(cookie);
+    if (r.status === 401) {
       await clearTgUserCookie(owner);
-    }
-    if (tgPath === '/api/logout' && r.ok) {
-      await clearTgUserCookie(owner);
+      cookie = await ensureTgSsoCookie(owner, true);
+      r = await sendReq(cookie);
     }
     const d = await r.json().catch(() => ({}));
     res.status(r.status).json(d);
@@ -2134,9 +2082,6 @@ async function proxyTgJson(req, res, tgPath, method = 'GET') {
   }
 }
 
-app.post('/api/tg/login', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/login', 'POST'));
-app.post('/api/tg/register', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/register', 'POST'));
-app.post('/api/tg/logout', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/logout', 'POST'));
 app.get('/api/tg/me', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/me', 'GET'));
 app.post('/api/tg/settings/display-name', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/settings/display-name', 'POST'));
 app.post('/api/tg/telegram/send-code', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/send-code', 'POST'));
@@ -2156,13 +2101,17 @@ app.post('/api/tg/telegram/send-photo', requireWebLogin, (req, res) => proxyTgJs
 app.get('/api/tg/telegram/media/:chatId/:msgId', requireWebLogin, async (req, res) => {
   try {
     const owner = canonicalPhone(getWebSession(req).phone);
-    const cookie = await getTgUserCookie(owner);
-    if (!cookie) return res.status(401).end();
+    let cookie = await ensureTgSsoCookie(owner, false);
     const tgPath = `/api/telegram/media/${encodeURIComponent(req.params.chatId)}/${encodeURIComponent(req.params.msgId)}`;
-    const r = await fetch(TG_BOT_USER_BASE + tgPath, {
+    let r = await fetch(TG_BOT_USER_BASE + tgPath, {
       headers: { cookie },
       signal: AbortSignal.timeout(20000)
     });
+    if (r.status === 401) {
+      await clearTgUserCookie(owner);
+      cookie = await ensureTgSsoCookie(owner, true);
+      r = await fetch(TG_BOT_USER_BASE + tgPath, { headers: { cookie }, signal: AbortSignal.timeout(20000) });
+    }
     if (!r.ok) return res.status(r.status).end();
     const buf = Buffer.from(await r.arrayBuffer());
     res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
@@ -2176,15 +2125,20 @@ app.get('/api/tg/telegram/media/:chatId/:msgId', requireWebLogin, async (req, re
 app.get('/api/tg/telegram/stream', async (req, res) => {
   const session = getWebSession(req);
   if (!session) return res.status(401).end('Login required');
-  const cookie = await getTgUserCookie(session.phone);
-  if (!cookie) return res.status(401).end('Telegram account login required');
+  const owner = canonicalPhone(session.phone);
   const ac = new AbortController();
   req.on('close', () => ac.abort());
   try {
-    const r = await fetch(TG_BOT_USER_BASE + '/api/telegram/stream', {
+    let cookie = await ensureTgSsoCookie(owner, false);
+    let r = await fetch(TG_BOT_USER_BASE + '/api/telegram/stream', {
       headers: { cookie },
       signal: ac.signal
     });
+    if (r.status === 401) {
+      await clearTgUserCookie(owner);
+      cookie = await ensureTgSsoCookie(owner, true);
+      r = await fetch(TG_BOT_USER_BASE + '/api/telegram/stream', { headers: { cookie }, signal: ac.signal });
+    }
     if (!r.ok || !r.body) return res.status(r.status || 502).end();
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
