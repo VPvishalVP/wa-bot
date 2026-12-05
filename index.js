@@ -9,7 +9,7 @@ process.on('unhandledRejection', (reason) => {
 
 const express = require('express');
 const { default: makeWASocket, DisconnectReason, fetchLatestWaWebVersion, downloadMediaMessage, Browsers } = require('@whiskeysockets/baileys');
-const { useSupabaseAuthState } = require('./supabaseAuth');
+const { useSupabaseAuthState, clearSessionCache } = require('./supabaseAuth');
 const { canonicalPhone } = require('./aairaAuth');
 const pino = require('pino');
 const http = require('http');
@@ -88,35 +88,47 @@ function getWaImageMessage(message) {
   return getWaPhotoDescriptor(message)?.msgObj || null;
 }
 
-function cacheWaMedia(owner, msgId, mime, buffer, skipDisk = false) {
+function cacheWaMedia(owner, msgId, mime, buffer, skipDisk = false, isThumb = false) {
   if (!owner || !msgId || !buffer?.length) return;
   const k = `${owner}:${msgId}`;
   const cleanMime = String(mime || 'image/jpeg').split(';')[0];
   const buf = Buffer.from(buffer);
-  waMediaCache.set(k, { mime: cleanMime, buffer: buf });
-  if (waMediaCache.size > 100) {
+  const existing = waMediaCache.get(k);
+  if (isThumb && existing && !existing.isThumb && existing.buffer?.length) return;
+  waMediaCache.set(k, { mime: cleanMime, buffer: buf, isThumb: !!isThumb });
+  if (waMediaCache.size > 150) {
     waMediaCache.delete(waMediaCache.keys().next().value);
   }
   if (skipDisk) return;
   const dir = require('path').join(waMediaDir, safeMediaName(owner));
   const base = safeMediaName(msgId);
+  const binName = isThumb ? base + '.thumb.bin' : base + '.bin';
+  const mimeName = isThumb ? base + '.thumb.mime' : base + '.mime';
   fsPromises.mkdir(dir, { recursive: true })
     .then(() => Promise.all([
-      fsPromises.writeFile(require('path').join(dir, base + '.bin'), buf),
-      fsPromises.writeFile(require('path').join(dir, base + '.mime'), cleanMime)
+      fsPromises.writeFile(require('path').join(dir, binName), buf),
+      fsPromises.writeFile(require('path').join(dir, mimeName), cleanMime)
     ]))
     .catch(() => {});
 }
 
-async function readWaMediaFromDisk(owner, msgId) {
+async function readWaMediaFromDisk(owner, msgId, allowThumb = true) {
+  const dir = require('path').join(waMediaDir, safeMediaName(owner));
+  const base = safeMediaName(msgId);
   try {
-    const dir = require('path').join(waMediaDir, safeMediaName(owner));
-    const base = safeMediaName(msgId);
     const [buffer, mime] = await Promise.all([
       fsPromises.readFile(require('path').join(dir, base + '.bin')),
       fsPromises.readFile(require('path').join(dir, base + '.mime'), 'utf8').catch(() => 'image/jpeg')
     ]);
-    return { buffer, mime: String(mime || 'image/jpeg').trim() || 'image/jpeg' };
+    return { buffer, mime: String(mime || 'image/jpeg').trim() || 'image/jpeg', isThumb: false };
+  } catch {}
+  if (!allowThumb) return null;
+  try {
+    const [buffer, mime] = await Promise.all([
+      fsPromises.readFile(require('path').join(dir, base + '.thumb.bin')),
+      fsPromises.readFile(require('path').join(dir, base + '.thumb.mime'), 'utf8').catch(() => 'image/jpeg')
+    ]);
+    return { buffer, mime: String(mime || 'image/jpeg').trim() || 'image/jpeg', isThumb: true };
   } catch {
     return null;
   }
@@ -148,42 +160,50 @@ function extractWaThumbnailBuffer(msgObj) {
 async function resolveAndCacheWaMedia(owner, msgId, rawMsg, socket) {
   const cacheKey = `${owner}:${msgId}`;
   const mem = waMediaCache.get(cacheKey);
-  if (mem?.buffer?.length) return mem;
-  const disk = await readWaMediaFromDisk(owner, msgId);
-  if (disk?.buffer?.length) {
-    waMediaCache.set(cacheKey, disk);
-    return disk;
+  if (mem?.buffer?.length && !mem.isThumb) return mem;
+  const diskFull = await readWaMediaFromDisk(owner, msgId, false);
+  if (diskFull?.buffer?.length) {
+    waMediaCache.set(cacheKey, diskFull);
+    return diskFull;
   }
   const sourceMsg = rawMsg || waRawMediaMsgs.get(cacheKey);
   const desc = getWaPhotoDescriptor(sourceMsg?.message);
-  if (!sourceMsg || !desc) return null;
+  if (sourceMsg && desc) {
+    if (waMediaInFlight.has(cacheKey)) return waMediaInFlight.get(cacheKey);
 
-  if (waMediaInFlight.has(cacheKey)) return waMediaInFlight.get(cacheKey);
-
-  const task = (async () => {
-    try {
-      const unwrapped = unwrapWaMessage(sourceMsg.message);
-      const ctx = socket && typeof socket.updateMediaMessage === 'function'
-        ? { logger: pino({ level: 'warn' }), reuploadRequest: socket.updateMediaMessage }
-        : undefined;
-      const buf = await downloadMediaMessage({ ...sourceMsg, message: unwrapped }, 'buffer', {}, ctx);
-      if (buf && buf.length) {
-        cacheWaMedia(owner, msgId, desc.mime, buf);
-        return { mime: desc.mime, buffer: Buffer.from(buf) };
+    const task = (async () => {
+      try {
+        const unwrapped = unwrapWaMessage(sourceMsg.message);
+        const ctx = socket && typeof socket.updateMediaMessage === 'function'
+          ? { logger: pino({ level: 'warn' }), reuploadRequest: socket.updateMediaMessage }
+          : undefined;
+        const buf = await downloadMediaMessage({ ...sourceMsg, message: unwrapped }, 'buffer', {}, ctx);
+        if (buf && buf.length) {
+          cacheWaMedia(owner, msgId, desc.mime, buf, false, false);
+          return { mime: desc.mime, buffer: Buffer.from(buf), isThumb: false };
+        }
+      } catch (e) {
+        console.warn('[LIVE CHAT] Full media download failed for', msgId, ':', e?.message || e);
       }
-    } catch (e) {
-      console.warn('[LIVE CHAT] Full media download failed for', msgId, ':', e?.message || e);
-    }
-    const thumbBuf = extractWaThumbnailBuffer(desc.msgObj);
-    if (thumbBuf) {
-      cacheWaMedia(owner, msgId, 'image/jpeg', thumbBuf);
-      return { mime: 'image/jpeg', buffer: thumbBuf };
-    }
-    return null;
-  })().finally(() => waMediaInFlight.delete(cacheKey));
+      if (mem?.buffer?.length) return mem;
+      const thumbBuf = extractWaThumbnailBuffer(desc.msgObj);
+      if (thumbBuf) {
+        cacheWaMedia(owner, msgId, 'image/jpeg', thumbBuf, false, true);
+        return { mime: 'image/jpeg', buffer: thumbBuf, isThumb: true };
+      }
+      return await readWaMediaFromDisk(owner, msgId, true);
+    })().finally(() => waMediaInFlight.delete(cacheKey));
 
-  waMediaInFlight.set(cacheKey, task);
-  return task;
+    waMediaInFlight.set(cacheKey, task);
+    return task;
+  }
+  if (mem?.buffer?.length) return mem;
+  const diskAny = await readWaMediaFromDisk(owner, msgId, true);
+  if (diskAny?.buffer?.length) {
+    waMediaCache.set(cacheKey, diskAny);
+    return diskAny;
+  }
+  return null;
 }
 const liveChatSaveTimers = new Map();
 function scheduleSaveLiveChatBuffer(owner) {
@@ -481,7 +501,7 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
     <input id="waPhotoFileInput" type="file" accept="image/*" style="display:none">
     <button type="button" id="waAttachPhotoBtn" onclick="triggerWaPhotoPick()" title="Photo bhejein" style="margin:0;padding:12px 14px">📷</button>
     <input id="liveChatReply" placeholder="Reply likhein (Press Enter to send)..." maxlength="4000" onkeydown="if(event.key==='Enter')sendLiveChatReply()">
-    <button type="button" onclick="sendLiveChatReply()">SEND</button>
+    <button type="button" id="waSendBtn" onclick="sendLiveChatReply()">SEND</button>
   </div>
 </section>
 
@@ -644,7 +664,7 @@ function openAairaSupport(){const m=document.getElementById("aairaSupportModal")
 async function loadMySupportTickets(){const box=document.getElementById("myAairaSupportTickets");box.textContent="Tickets/replies load ho rahe hain...";try{const r=await fetch("/api/support/my-tickets",{credentials:"same-origin",cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error||"Tickets load nahi hue");box.innerHTML=(d.tickets||[]).map(t=>'<div style="border:1px solid #555;border-radius:10px;padding:10px;margin:8px 0;background:#111"><b>'+escSupport(t.ticket_ref)+' — '+escSupport(t.status.toUpperCase())+'</b><p>'+escSupport(t.description)+'</p>'+(t.messages||[]).map(m=>'<div style="border-left:3px solid '+(m.sender_role==="admin"?"#7dd3fc":"#777")+';padding:8px;margin:6px 0;background:#080808"><b>'+(m.sender_role==="admin"?"✨ ADMIN REPLY":"YOU")+': </b><p>'+escSupport(m.message)+'</p><small>'+new Date(m.created_at).toLocaleString()+'</small></div>').join("")+'</div>').join("")||'<p class="note">Abhi koi support ticket nahi hai.</p>'}catch(e){box.textContent=e.message||"Tickets load error"}}
 function escSupport(v){return String(v||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]))}
 function closeAairaSupport(){const m=document.getElementById("aairaSupportModal");if(m)m.style.display="none"}
-async function sendAairaSupportMessage(){const field=document.getElementById("aairaSupportMessage"),status=document.getElementById("aairaSupportStatus"),message=field.value.trim();if(message.length<10){status.textContent="Problem ko kam se kam 10 characters mein likhein.";return}if(message.length>2000){status.textContent="Message 2000 characters se chhota rakhein.";return}status.textContent="Message bheja ja raha hai...";try{const r=await fetch("/api/support/message",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({message})});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw Error(d.error||"Message send nahi hua (HTTP "+r.status+")");status.textContent="✅ Aapka message admin ko bhej diya gaya.";field.value="";}catch(e){status.textContent=e.message||"Network/server error. Dobara try karein."}}
+async function sendAairaSupportMessage(){const field=document.getElementById("aairaSupportMessage"),status=document.getElementById("aairaSupportStatus"),message=field.value.trim();if(message.length<10){status.textContent="Problem ko kam se kam 10 characters mein likhein.";return}if(message.length>2000){status.textContent="Message 2000 characters se chhota rakhein.";return}status.textContent="Message bheja ja raha hai...";try{const r=await fetch("/api/support/message",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({message})});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw Error(d.error||"Message send nahi hua (HTTP "+r.status+")");status.textContent="✅ Aapka message admin ko bhej diya gaya.";field.value="";loadMySupportTickets();}catch(e){status.textContent=e.message||"Network/server error. Dobara try karein."}}
 
 async function loadDisplayName(){try{const r=await fetch('/api/settings/display-name');const d=await r.json();if(r.ok){document.getElementById('displayName').value=d.displayName||'VIHUHUHU';document.getElementById('nameMessage').textContent='Current greeting name: '+(d.displayName||'VIHUHUHU');}}catch(e){document.getElementById('nameMessage').textContent='Settings load nahi hui.'}}
 async function saveDisplayName(){const displayName=document.getElementById('displayName').value.trim();if(!displayName||displayName.length>40){document.getElementById('nameMessage').textContent='Naam 1-40 characters ka hona chahiye.';return}try{const r=await fetch('/api/settings/display-name',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({displayName})});const d=await r.json();document.getElementById('nameMessage').textContent=d.message||d.error||'Saved';if(r.ok)loadDisplayName();}catch(e){document.getElementById('nameMessage').textContent='Save failed.'}}
@@ -853,12 +873,12 @@ async function userLogout(){
   location.reload();
 }
 
-async function toggleBot(action){const r=await fetch('/toggle?action='+action);const d=await r.json();alert(d.message||d.botStatus);refreshStatus()}
-async function toggleAuto(action){const r=await fetch('/auto-reply?action='+action);const d=await r.json();alert(d.message||d.autoReply);refreshStatus()}
+async function toggleBot(action){const r=await fetch('/toggle?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||d.botStatus||('Request failed ('+r.status+')'));refreshStatus()}
+async function toggleAuto(action){const r=await fetch('/auto-reply?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||d.autoReply||('Request failed ('+r.status+')'));refreshStatus()}
 
 refreshStatus();loadDisplayName();
 
-let liveChatSource=null,liveChatItems=[],selectedLiveJid=null,livePollTimer=null,currentChatFilter='all',syncedChatJids=new Set(),mediaRefreshTick=0;
+let liveChatSource=null,liveChatItems=[],selectedLiveJid=null,lastRenderedLiveJid=null,livePollTimer=null,currentChatFilter='all',syncedChatJids=new Set(),mediaRefreshTick=0,isSendingWaReply=false;
 
 function setChatFilter(filter){
   currentChatFilter=filter;
@@ -1053,10 +1073,11 @@ function isRealSavedName(name){
   return true;
 }
 
-function renderLiveChats(){
+function renderLiveChats(forceScroll){
   const contacts=document.getElementById('liveChatContacts'),messages=document.getElementById('liveChatMessages');
   const activeHeader=document.getElementById('liveChatActiveHeader');
   if(!contacts||!messages)return;
+  const wasNearBottom=(messages.scrollHeight-messages.scrollTop-messages.clientHeight)<140;
 
   const validItems=liveChatItems.filter(function(x){return x&&x.text&&x.text!=='ℹ️ Message update';});
 
@@ -1181,7 +1202,7 @@ function renderLiveChats(){
     snippetEl.textContent=(fromBot?'🤖 Bot: ':'')+snippet;
     b.appendChild(snippetEl);
 
-    b.onclick=function(){selectedLiveJid=jid;renderLiveChats();syncSelectedChatOnDemand(jid,false);};
+    b.onclick=function(){selectedLiveJid=jid;renderLiveChats(true);syncSelectedChatOnDemand(jid,false);};
     contacts.appendChild(b);
   });
 
@@ -1315,36 +1336,48 @@ function renderLiveChats(){
     messages.appendChild(d);
   });
 
-  messages.scrollTop=messages.scrollHeight;
+  if(forceScroll||selectedLiveJid!==lastRenderedLiveJid||wasNearBottom){
+    messages.scrollTop=messages.scrollHeight;
+  }
+  lastRenderedLiveJid=selectedLiveJid;
 }
 
 async function sendLiveChatReply(){
+  if(isSendingWaReply)return;
   if(!selectedLiveJid){alert('Pehle contact select karein');return;}
-  const input=document.getElementById('liveChatReply'),text=input.value.trim();
+  const input=document.getElementById('liveChatReply'),btn=document.getElementById('waSendBtn'),text=input.value.trim();
   if(!text)return;
+  isSendingWaReply=true;
+  if(btn)btn.disabled=true;
   try{
     const r=await fetch('/api/live-chat/send',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({jid:selectedLiveJid,text:text})
     });
-    const d=await r.json();
+    const d=await r.json().catch(()=>({}));
     if(!r.ok){alert(d.error||'Message send nahi hua');return;}
     const currentItem=[...liveChatItems].reverse().find(function(x){return x.jid===selectedLiveJid;});
     const currentPhone=currentItem?.phoneNumber||(selectedLiveJid?.endsWith('@s.whatsapp.net')?selectedLiveJid.split('@')[0]:'');
     const currentContactName=currentItem?.contactName||'';
-    liveChatItems.push({
-      id:String(Date.now()),
+    const item=d.item||{
+      id:'local_'+Date.now(),
       jid:selectedLiveJid,
       phoneNumber:currentPhone,
       contactName:currentContactName,
       text:text,
       fromMe:true,
       timestamp:Date.now()
-    });
+    };
+    if(!item.phoneNumber&&currentPhone)item.phoneNumber=currentPhone;
+    if(!item.contactName&&currentContactName)item.contactName=currentContactName;
+    if(!liveChatItems.some(function(x){return x.id===item.id;})){
+      liveChatItems.push(item);
+    }
     input.value='';
-    renderLiveChats();
+    renderLiveChats(true);
   }catch(e){alert('Server connection failed');}
+  finally{isSendingWaReply=false;if(btn)btn.disabled=false;}
 }
 function openWaPhotoViewer(src,caption){
   const m=document.getElementById('waPhotoViewerModal');
@@ -1828,15 +1861,16 @@ app.get('/api/live-chat/stream',async(req,res)=>{
 });
 
 app.post('/api/live-chat/send',requireWebLogin,async(req,res)=>{
-  const owner=getWebSession(req).phone,jid=String(req.body.jid||''),text=String(req.body.text||'').trim();
+  const owner=canonicalPhone(getWebSession(req).phone),jid=String(req.body.jid||'').replace(/:\d+@/,'@'),text=String(req.body.text||'').trim();
   if(!/^(\d{8,20}@(s\.whatsapp\.net|lid)|[0-9_\-]+@g\.us)$/.test(jid))return res.status(400).json({error:'Contact address invalid.'});
   if(!text||text.length>4000)return res.status(400).json({error:'Message 1-4000 characters ka hona chahiye.'});
   const socket=accountSockets.get(owner);
   if(!socket||accountStatus.get(owner)!=='Connected')return res.status(503).json({error:'WhatsApp disconnected.'});
   try{
     const sent=await socket.sendMessage(jid,{text});
-    publishLiveChat(owner,{id:sent?.key?.id,jid,text,fromMe:true,timestamp:Date.now()});
-    res.json({success:true});
+    const item={id:sent?.key?.id||require('crypto').randomUUID(),jid,text,fromMe:true,timestamp:Date.now()};
+    publishLiveChat(owner,item);
+    res.json({success:true,item});
   }catch(e){
     console.error('[LIVE CHAT] Send failed:',e.message);
     res.status(500).json({error:'Message send failed.'});
@@ -1877,9 +1911,16 @@ app.post('/api/live-chat/sync-chat',requireWebLogin,async(req,res)=>{
     const chatMsgs=buf
       .filter(x=>x&&!x.isPlaceholder&&x.id&&!String(x.id).startsWith('chat_')&&x.jid===jid)
       .sort((a,b)=>Number(a.timestamp||0)-Number(b.timestamp||0));
+    const mediaReqs=chatMsgs
+      .filter(x=>(x.hasPhoto||(x.text&&(x.text.startsWith('🖼️')||x.text.startsWith('🎭'))))&&waRawMediaMsgs.has(`${owner}:${x.id}`))
+      .slice(-15)
+      .map(x=>resolveAndCacheWaMedia(owner,x.id,null,socket).catch(()=>null));
+    if(mediaReqs.length){
+      Promise.allSettled(mediaReqs).then(()=>notifyLiveChatRefresh(owner,jid));
+    }
     const anchor=chatMsgs[chatMsgs.length-1]||null;
     if(!anchor){
-      return res.json({success:true,queued:false,reason:'No anchor message yet'});
+      return res.json({success:true,queued:mediaReqs.length>0,reason:mediaReqs.length?'Re-downloading cached media':'No anchor message yet'});
     }
     await socket.fetchMessageHistory(
       50,
@@ -2418,6 +2459,7 @@ async function cleanupAccountRuntime(phone){
   const lockTimer=accountLockTimers.get(phone);
   if(lockTimer){clearInterval(lockTimer);accountLockTimers.delete(phone);}
   accountStarting.delete(phone);
+  clearSessionCache('account_' + phone);
   try{await aairaAuth.releaseWhatsAppSessionLock(phone);}catch(e){console.warn('[ACCOUNT DELETE] Lock release failed:',e.message);}
   liveChatBuffers.delete(phone);
   liveContactNames.delete(phone);
@@ -2623,10 +2665,10 @@ async function startAccountBot(ownerPhone){
         if(histHasPhoto&&msg.key?.id){
           storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
           const thumb=extractWaThumbnailBuffer(histDesc.msgObj);
-          if(thumb&&!waMediaCache.has(`${ownerPhone}:${msg.key.id}`)){
-            cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb);
+          if(thumb){
+            cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,false,true);
           }
-          if(histQueued<30){
+          if(histQueued<40){
             histQueued++;
             dlTasks.push(resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket).catch(()=>null));
           }
@@ -2659,11 +2701,11 @@ async function startAccountBot(ownerPhone){
         if(liveHasPhoto&&msg.key?.id){
           storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
           const thumb=extractWaThumbnailBuffer(liveDesc.msgObj);
-          if(thumb&&!waMediaCache.has(`${ownerPhone}:${msg.key.id}`)){
-            cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,true);
+          if(thumb){
+            cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,false,true);
           }
           const dlPromise=resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket).catch(()=>null);
-          await Promise.race([dlPromise,new Promise(r=>setTimeout(r,2500))]);
+          await Promise.race([dlPromise,new Promise(r=>setTimeout(r,3000))]);
         }
         if(liveText||liveHasPhoto)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:liveText||'🖼️ Image',hasPhoto:liveHasPhoto,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
         if(!isNotify||msg.key.fromMe)continue;
@@ -2777,11 +2819,10 @@ async function startAccountBot(ownerPhone){
             let imageDataUrl=null;
             if(incomingImage){
               try{
-                const imageBuffer=await downloadMediaMessage({...msg,message:visionMessage},'buffer',{});
-                if(imageBuffer&&imageBuffer.length){
-                  const mimeType=String(incomingImage.mimetype||'image/jpeg').split(';')[0];
-                  cacheWaMedia(ownerPhone,msg.key?.id,mimeType,imageBuffer);
-                  imageDataUrl='data:'+mimeType+';base64,'+imageBuffer.toString('base64');
+                const mediaRes=await resolveAndCacheWaMedia(ownerPhone,msg.key?.id,msg,socket);
+                if(mediaRes&&mediaRes.buffer?.length){
+                  const mimeType=String(incomingImage.mimetype||mediaRes.mime||'image/jpeg').split(';')[0];
+                  imageDataUrl='data:'+mimeType+';base64,'+mediaRes.buffer.toString('base64');
                 }
               }catch(imageError){console.error('[GROQ] WhatsApp image download failed:',imageError.message);}
             }

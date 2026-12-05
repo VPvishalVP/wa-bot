@@ -177,4 +177,8 @@ const useSupabaseAuthState = async (sessionId, ownerPhone) => {
   };
 };
 
-module.exports = { useSupabaseAuthState };
+function clearSessionCache(sessionId) {
+  if (sessionId) sessionCaches.delete(sessionId);
+}
+
+module.exports = { useSupabaseAuthState, clearSessionCache };
