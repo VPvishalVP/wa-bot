@@ -8,7 +8,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const express = require('express');
-const { default: makeWASocket, DisconnectReason, fetchLatestWaWebVersion, downloadMediaMessage, Browsers, BufferJSON } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, DisconnectReason, fetchLatestWaWebVersion, downloadMediaMessage, Browsers, BufferJSON, jidNormalizedUser } = require('@whiskeysockets/baileys');
 const { useSupabaseAuthState, clearSessionCache } = require('./supabaseAuth');
 const { canonicalPhone } = require('./aairaAuth');
 const pino = require('pino');
@@ -436,10 +436,13 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
 <section class="panel">
   <div class="status"><h2>WHATSAPP CONNECTION</h2><span id="connection" class="pill red">Disconnected ❌</span></div>
   <div id="waIdentity" class="note" style="margin-top:12px;display:none;background:#111;padding:12px;border-radius:10px;border-left:3px solid #10b981"><b id="waProfileName" style="color:#6ee7b7"></b><div id="waProfileNumber" style="margin-top:4px"></div><div id="waDeviceName" style="margin-top:4px;color:#aaa"></div></div>
+  <div class="status" style="margin-top:10px"><span>Your Status</span><span id="waPresence" class="pill">Checking...</span></div>
   <div class="status" style="margin-top:10px"><span>Bot Status</span><span id="bot" class="pill">Checking...</span></div>
   <div class="status" style="margin-top:10px"><span>Auto Reply</span><span id="auto" class="pill">Checking...</span></div>
+  <div class="status" style="margin-top:10px"><span>Reply Mode (Offline Only)</span><span id="offlineOnly" class="pill green">ON ✅</span></div>
   <div class="row" style="margin-top:15px"><button type="button" onclick="toggleBot('on')">BOT ON</button><button type="button" onclick="toggleBot('off')">BOT OFF</button></div>
   <div class="row"><button type="button" onclick="toggleAuto('on')">AUTO-REPLY ON</button><button type="button" onclick="toggleAuto('off')">AUTO-REPLY OFF</button></div>
+  <div class="row"><button type="button" onclick="toggleOfflineOnly('on')">OFFLINE ONLY ON</button><button type="button" onclick="toggleOfflineOnly('off')">ALWAYS REPLY</button></div>
   <div class="row" style="margin-top:10px">
     <button onclick="refreshStatus()" style="width:100%">↻ REFRESH STATUS</button>
   </div>
@@ -556,10 +559,13 @@ AAIRA AI assistant smart replies</pre>
           <div id="tgIdHandle" style="margin-top:4px"></div>
           <div id="tgIdAccount" style="margin-top:4px;color:#aaa"></div>
         </div>
+        <div class="status" style="margin-top:10px"><span>Your Status</span><span id="tgPresencePill" class="pill">Checking...</span></div>
         <div class="status" style="margin-top:10px"><span>Bot Status</span><span id="tgBotPill" class="pill red">OFF ❌</span></div>
         <div class="status" style="margin-top:10px"><span>Auto Reply</span><span id="tgAutoPill" class="pill red">OFF ❌</span></div>
+        <div class="status" style="margin-top:10px"><span>Reply Mode (Offline Only)</span><span id="tgOfflinePill" class="pill green">ON ✅</span></div>
         <div class="row" style="margin-top:15px"><button type="button" onclick="tgSetBot(true)">BOT ON</button><button type="button" onclick="tgSetBot(false)">BOT OFF</button></div>
         <div class="row"><button type="button" onclick="tgSetAuto(true)">AUTO-REPLY ON</button><button type="button" onclick="tgSetAuto(false)">AUTO-REPLY OFF</button></div>
+        <div class="row"><button type="button" onclick="tgSetOfflineOnly(true)">OFFLINE ONLY ON</button><button type="button" onclick="tgSetOfflineOnly(false)">ALWAYS REPLY</button></div>
         <div class="row" style="margin-top:10px">
           <button type="button" id="tgDisconnectBtn" onclick="tgDisconnectSession()" style="display:none;background:rgba(45,15,15,0.7);border-color:#dc2626;color:#fca5a5">🔌 DISCONNECT TELEGRAM</button>
         </div>
@@ -717,6 +723,10 @@ async function refreshStatus(){
     document.getElementById('bot').className='pill '+(d.botActive?'green':'red');
     document.getElementById('auto').textContent=d.autoReplyEnabled?'ON ✅':'OFF ❌';
     document.getElementById('auto').className='pill '+(d.autoReplyEnabled?'green':'red');
+    const waPr=document.getElementById('waPresence');
+    if(waPr){waPr.textContent=!isConn?'Disconnected ❌':(d.ownerOnline?'Online 🟢 (Bot Paused)':'Offline ⚫ (Bot Ready)');waPr.className='pill '+(isConn&&!d.ownerOnline?'green':'red');}
+    const offP=document.getElementById('offlineOnly');
+    if(offP){const on=d.offlineOnlyEnabled!==false;offP.textContent=on?'ON ✅':'OFF (Always Reply)';offP.className='pill '+(on?'green':'red');}
     const identity=document.getElementById('waIdentity');
     if(isConn && (d.waProfileName || d.waPhoneNumber)){
       identity.style.display='block';
@@ -893,6 +903,7 @@ async function userLogout(){
 
 async function toggleBot(action){const r=await fetch('/toggle?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||d.botStatus||('Request failed ('+r.status+')'));refreshStatus()}
 async function toggleAuto(action){const r=await fetch('/auto-reply?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||d.autoReply||('Request failed ('+r.status+')'));refreshStatus()}
+async function toggleOfflineOnly(action){const r=await fetch('/offline-only?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||('Request failed ('+r.status+')'));refreshStatus()}
 
 refreshStatus();loadDisplayName();
 
@@ -1533,6 +1544,8 @@ async function tgRefreshStatus(){
     }
     const bp=document.getElementById('tgBotPill');bp.textContent=d.botActive!==false?'ON ✅':'OFF ❌';bp.className='pill '+(d.botActive!==false?'green':'red');
     const ap=document.getElementById('tgAutoPill');ap.textContent=d.autoReply?'ON ✅':'OFF ❌';ap.className='pill '+(d.autoReply?'green':'red');
+    const tp=document.getElementById('tgPresencePill');if(tp){tp.textContent=!(connected&&live)?'Disconnected ❌':(d.ownerOnline?'Online 🟢 (Bot Paused)':'Offline ⚫ (Bot Ready)');tp.className='pill '+(connected&&live&&!d.ownerOnline?'green':'red');}
+    const top=document.getElementById('tgOfflinePill');if(top){const on=d.offlineOnly!==false;top.textContent=on?'ON ✅':'OFF (Always Reply)';top.className='pill '+(on?'green':'red');}
     await tgLoadChats();
   }catch(e){
     document.getElementById('tgMainPanel').style.display='block';
@@ -1541,6 +1554,7 @@ async function tgRefreshStatus(){
 }
 async function tgSetBot(enabled){try{await tgApi('/telegram/bot-toggle',{enabled});await tgRefreshStatus();}catch(e){alert(e.message);}}
 async function tgSetAuto(enabled){try{await tgApi('/telegram/auto-reply',{enabled});await tgRefreshStatus();}catch(e){alert(e.message);}}
+async function tgSetOfflineOnly(enabled){try{await tgApi('/telegram/offline-only',{enabled});await tgRefreshStatus();}catch(e){alert(e.message);}}
 async function tgSaveDisplayName(){try{const dn=document.getElementById('tgDisplayNameInp').value.trim();const d=await tgApi('/settings/display-name',{displayName:dn});document.getElementById('tgDisplayNameMsg').textContent=d.message||'Saved 💗';}catch(e){document.getElementById('tgDisplayNameMsg').textContent=e.message;}}
 function tgResetSteps(){document.getElementById('tgStepPhone').style.display='block';document.getElementById('tgStepCode').style.display='none';document.getElementById('tgStep2fa').style.display='none';document.getElementById('tgPairMsg').textContent='';document.getElementById('tgPairErr').textContent='';}
 async function tgRequestCode(force){
@@ -1896,6 +1910,7 @@ app.post('/api/live-chat/send',requireWebLogin,async(req,res)=>{
   if(!socket||accountStatus.get(owner)!=='Connected')return res.status(503).json({error:'WhatsApp disconnected.'});
   try{
     const sent=await socket.sendMessage(jid,{text});
+    recordWaBotSentId(owner,sent?.key?.id);
     const item={id:sent?.key?.id||require('crypto').randomUUID(),jid,text,fromMe:true,timestamp:Date.now()};
     publishLiveChat(owner,item);
     res.json({success:true,item});
@@ -1997,6 +2012,7 @@ app.post('/api/live-chat/send-photo',requireWebLogin,async(req,res)=>{
   try{
     const sent=await socket.sendMessage(jid,{image:buf,mimetype:mime,caption:caption||undefined});
     const msgId=sent?.key?.id||require('crypto').randomUUID();
+    recordWaBotSentId(owner,msgId);
     cacheWaMedia(owner,msgId,mime,buf);
     const item={id:msgId,jid,text:caption||'🖼️ Image',hasPhoto:true,fromMe:true,timestamp:Date.now()};
     publishLiveChat(owner,item);
@@ -2186,6 +2202,7 @@ app.post('/api/tg/telegram/reconnect', requireWebLogin, (req, res) => proxyTgJso
 app.post('/api/tg/telegram/disconnect', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/disconnect', 'POST'));
 app.post('/api/tg/telegram/bot-toggle', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/bot-toggle', 'POST'));
 app.post('/api/tg/telegram/auto-reply', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/auto-reply', 'POST'));
+app.post('/api/tg/telegram/offline-only', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/offline-only', 'POST'));
 app.get('/api/tg/telegram/chats', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/chats' + (req.query.sync === '1' ? '?sync=1' : ''), 'GET'));
 app.post('/api/tg/telegram/resync', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/resync', 'POST'));
 app.get('/api/tg/telegram/chat/:id', requireWebLogin, (req, res) => proxyTgJson(req, res, `/api/telegram/chat/${encodeURIComponent(req.params.id)}`, 'GET'));
@@ -2271,6 +2288,8 @@ app.get('/api/status', requireWebLogin, async (req,res)=>{
       connection,
       botActive:settings.botActive,
       autoReplyEnabled:settings.autoReplyEnabled,
+      offlineOnlyEnabled:settings.offlineOnly!==false,
+      ownerOnline:isReallyConnected ? isWaOwnerOnline(owner) : false,
       groqAIEnabled:aiSettings.groqAIEnabled,
       savedModelEnabled:aiSettings.savedModelEnabled,
       socketReady:!!socket,
@@ -2324,6 +2343,20 @@ app.get('/auto-reply', requireWebLogin, async(req,res)=>{
   }catch(e){
     console.error('Auto-reply setting error:',e.message);
     res.status(500).json({error:'Auto-reply setting save failed'});
+  }
+});
+
+app.get('/offline-only', requireWebLogin, async(req,res)=>{
+  try{
+    const owner=canonicalPhone(getWebSession(req).phone);
+    const action=String(req.query.action||'').toLowerCase();
+    if(!['on','off'].includes(action))return res.status(400).json({error:'Invalid action'});
+    const value=action==='on';
+    await aairaAuth.setBotSetting(owner,'offlineOnly',value);
+    res.json({success:true,message:value?'Offline-Only mode ON ✅ (Online par bot reply nahi karega)':'Offline-Only mode OFF (Bot hamesha reply karega)',offlineOnly:value?'ON':'OFF'});
+  }catch(e){
+    console.error('Offline-only setting error:',e.message);
+    res.status(500).json({error:'Offline-only setting save failed'});
   }
 });
 
@@ -2493,7 +2526,45 @@ const accountStarting = new Map();
 const accountReconnectTimers = new Map();
 const accountReconnectAttempts = new Map();
 const accountLockTimers = new Map();
+const waOwnerPresence = new Map();
+const waOwnerManualActiveAt = new Map();
+const waBotSentMsgIds = new Map();
+const waPresenceTimers = new Map();
 const instanceToken = crypto.randomBytes(24).toString('hex');
+
+function recordWaBotSentId(ownerPhone, msgId) {
+  if (!ownerPhone || !msgId) return;
+  let set = waBotSentMsgIds.get(ownerPhone);
+  if (!set) { set = new Set(); waBotSentMsgIds.set(ownerPhone, set); }
+  set.add(String(msgId));
+  if (set.size > 500) set.delete(set.values().next().value);
+}
+
+function isWaOwnerOnline(ownerPhone) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  const pres = waOwnerPresence.get(ownerPhone);
+  const manualAt = waOwnerManualActiveAt.get(ownerPhone) || 0;
+  const manualFresh = manualAt > 0 && (Date.now() - manualAt < 120000);
+  if (pres) {
+    if (pres.online) return true;
+    if (manualFresh && manualAt > pres.updatedAt) return true;
+    return false;
+  }
+  return manualFresh;
+}
+
+async function subscribeOwnerPresence(ownerPhone, socket) {
+  if (!socket || typeof socket.presenceSubscribe !== 'function') return;
+  const targets = new Set();
+  const meId = socket.user?.id || socket.authState?.creds?.me?.id;
+  const meLid = socket.authState?.creds?.me?.lid;
+  if (meId) targets.add(jidNormalizedUser(meId));
+  if (ownerPhone) targets.add(`${canonicalPhone(ownerPhone)}@s.whatsapp.net`);
+  if (meLid) targets.add(jidNormalizedUser(meLid));
+  for (const t of targets) {
+    await socket.presenceSubscribe(t).catch(() => {});
+  }
+}
 
 async function cleanupAccountRuntime(phone){
   phone=canonicalPhone(phone);
@@ -2505,6 +2576,11 @@ async function cleanupAccountRuntime(phone){
   if(reconnect){clearTimeout(reconnect);accountReconnectTimers.delete(phone);}
   const lockTimer=accountLockTimers.get(phone);
   if(lockTimer){clearInterval(lockTimer);accountLockTimers.delete(phone);}
+  const presTimer=waPresenceTimers.get(phone);
+  if(presTimer){clearInterval(presTimer);waPresenceTimers.delete(phone);}
+  waOwnerPresence.delete(phone);
+  waOwnerManualActiveAt.delete(phone);
+  waBotSentMsgIds.delete(phone);
   accountStarting.delete(phone);
   clearSessionCache('account_' + phone);
   try{await aairaAuth.releaseWhatsAppSessionLock(phone);}catch(e){console.warn('[ACCOUNT DELETE] Lock release failed:',e.message);}
@@ -2549,6 +2625,7 @@ async function startAccountBot(ownerPhone){
       defaultQueryTimeoutMs:60000,
       retryRequestDelayMs:300,
       maxMsgRetryCount:3,
+      markOnlineOnConnect:false,
       syncFullHistory:false,
       browser:Browsers.ubuntu('Chrome'),
       getMessage: async (key) => {
@@ -2601,6 +2678,14 @@ async function startAccountBot(ownerPhone){
           const myJid = socket.user?.id || '';
           const myLid = socket.authState?.creds?.me?.lid;
           console.log('[WA] Connected and verified account',ownerPhone,'LID:',myLid||'none');
+          subscribeOwnerPresence(ownerPhone, socket).catch(() => {});
+          const prevPT = waPresenceTimers.get(ownerPhone);
+          if (prevPT) clearInterval(prevPT);
+          waPresenceTimers.set(ownerPhone, setInterval(() => {
+            if (accountSockets.get(ownerPhone) === socket && accountStatus.get(ownerPhone) === 'Connected') {
+              subscribeOwnerPresence(ownerPhone, socket).catch(() => {});
+            }
+          }, 240000));
         } else {
           accountStatus.set(ownerPhone,'Pairing');
           adminRouter.setWhatsAppStatus(ownerPhone,'Disconnected');
@@ -2618,6 +2703,9 @@ async function startAccountBot(ownerPhone){
         adminRouter.setWhatsAppStatus(ownerPhone,'Disconnected');
         const lockTimer=accountLockTimers.get(ownerPhone);
         if(lockTimer){clearInterval(lockTimer);accountLockTimers.delete(ownerPhone);}
+        const presTimer=waPresenceTimers.get(ownerPhone);
+        if(presTimer){clearInterval(presTimer);waPresenceTimers.delete(ownerPhone);}
+        waOwnerPresence.delete(ownerPhone);
         const statusCode=lastDisconnect?.error?.output?.statusCode;
         console.log('[WA] Closed account',ownerPhone,'statusCode:',statusCode,'reason:',lastDisconnect?.error?.message||lastDisconnect?.error);
 
@@ -2645,6 +2733,28 @@ async function startAccountBot(ownerPhone){
           accountReconnectTimers.set(ownerPhone,timer);
         }
       }
+    });
+
+    socket.ev.on('presence.update',({id,presences})=>{
+      try{
+        const normId=jidNormalizedUser(String(id||''));
+        const meId=jidNormalizedUser(String(socket.user?.id||socket.authState?.creds?.me?.id||`${ownerPhone}@s.whatsapp.net`));
+        const meLid=socket.authState?.creds?.me?.lid?jidNormalizedUser(String(socket.authState.creds.me.lid)):'';
+        const matchOwn=(k)=>{
+          const nk=jidNormalizedUser(String(k||''));
+          return nk===meId||(meLid&&nk===meLid)||nk===`${ownerPhone}@s.whatsapp.net`;
+        };
+        let p=null;
+        if(matchOwn(normId))p=presences?.[id]||presences?.[normId]||Object.values(presences||{})[0];
+        if(!p&&presences){
+          for(const [k,v] of Object.entries(presences)){if(matchOwn(k)){p=v;break;}}
+        }
+        if(p&&p.lastKnownPresence){
+          const isOnline=['available','composing','recording'].includes(p.lastKnownPresence);
+          waOwnerPresence.set(ownerPhone,{online:isOnline,updatedAt:Date.now(),source:p.lastKnownPresence});
+          console.log(`[WA PRESENCE] [${ownerPhone}] Owner is now ${isOnline?'ONLINE':'OFFLINE'} (${p.lastKnownPresence})`);
+        }
+      }catch(_){}
     });
 
     socket.ev.on('contacts.upsert',contacts=>{
@@ -2758,6 +2868,12 @@ async function startAccountBot(ownerPhone){
           }
         }
         if(liveText||liveHasPhoto)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:liveText||'🖼️ Image',hasPhoto:liveHasPhoto,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        if(isNotify&&msg.key.fromMe){
+          const sentId=String(msg.key.id||'');
+          if(!waBotSentMsgIds.get(ownerPhone)?.has(sentId)&&!isBotMessageContent(liveText)){
+            waOwnerManualActiveAt.set(ownerPhone,Date.now());
+          }
+        }
         if(!isNotify||msg.key.fromMe)continue;
 
         // Strict Personal-Only Gate: Completely ignore Groups, Status broadcasts/reactions/replies, Newsletters, and broadcast participants for AI smart replies
@@ -2805,6 +2921,16 @@ async function startAccountBot(ownerPhone){
           console.log(`[WA] Bot is turned OFF for account ${ownerPhone}. Skipping reply.`);
           continue;
         }
+        if(settings.offlineOnly){
+          if(!waOwnerPresence.has(ownerPhone)){
+            await subscribeOwnerPresence(ownerPhone,socket).catch(()=>{});
+            await new Promise(r=>setTimeout(r,350));
+          }
+          if(isWaOwnerOnline(ownerPhone)){
+            console.log(`[WA] Owner ${ownerPhone} is ONLINE — skipping auto-reply`);
+            continue;
+          }
+        }
         const rawDisplayName=await aairaAuth.getDisplayName(ownerPhone);
         const greetingName=String(rawDisplayName||'VIHUHUHU').trim().slice(0,50)||'VIHUHUHU';
         const targetSendJid=msg.key.remoteJid||sender;
@@ -2814,6 +2940,7 @@ async function startAccountBot(ownerPhone){
           const cleanText=String(text||'').trim();
           try{
             const sentMsg=await socket.sendMessage(targetSendJid,{text:taggedText});
+            recordWaBotSentId(ownerPhone,sentMsg?.key?.id);
             if(sentMsg?.key?.id)storeMessage(sentMsg.key.id,sentMsg.message);
             publishLiveChat(ownerPhone,{
               id:sentMsg?.key?.id||require('crypto').randomUUID(),
@@ -2829,6 +2956,7 @@ async function startAccountBot(ownerPhone){
             if(msg.key?.remoteJidAlt&&msg.key.remoteJidAlt!==targetSendJid){
               console.warn(`[WA SEND] Retrying to remoteJidAlt ${msg.key.remoteJidAlt}:`,err.message);
               const sentMsg=await socket.sendMessage(msg.key.remoteJidAlt,{text:taggedText});
+              recordWaBotSentId(ownerPhone,sentMsg?.key?.id);
               if(sentMsg?.key?.id)storeMessage(sentMsg.key.id,sentMsg.message);
               publishLiveChat(ownerPhone,{
                 id:sentMsg?.key?.id||require('crypto').randomUUID(),

@@ -18,8 +18,8 @@ async function register(phone, password) {
     args: [cPhone, hash, password]
   });
   await db.execute({
-    sql: `INSERT OR IGNORE INTO aaira_account_settings (phone, bot_active, auto_reply_enabled, whatsapp_status, groq_ai_enabled, saved_model_enabled, display_name)
-          VALUES (?, 1, 1, 'Disconnected', 1, 1, 'VIHUHUHU')`,
+    sql: `INSERT OR IGNORE INTO aaira_account_settings (phone, bot_active, auto_reply_enabled, offline_only_mode, whatsapp_status, groq_ai_enabled, saved_model_enabled, display_name)
+          VALUES (?, 1, 1, 1, 'Disconnected', 1, 1, 'VIHUHUHU')`,
     args: [cPhone]
   });
 
@@ -27,8 +27,8 @@ async function register(phone, password) {
   await initUserDb(cPhone);
   const udb = getUserDb(cPhone);
   await udb.execute({
-    sql: `INSERT OR IGNORE INTO aaira_account_settings (phone, bot_active, auto_reply_enabled, whatsapp_status, groq_ai_enabled, saved_model_enabled, display_name)
-          VALUES (?, 1, 1, 'Disconnected', 1, 1, 'VIHUHUHU')`,
+    sql: `INSERT OR IGNORE INTO aaira_account_settings (phone, bot_active, auto_reply_enabled, offline_only_mode, whatsapp_status, groq_ai_enabled, saved_model_enabled, display_name)
+          VALUES (?, 1, 1, 1, 'Disconnected', 1, 1, 'VIHUHUHU')`,
     args: [cPhone]
   });
 
@@ -230,27 +230,30 @@ async function getBotSettings(phone) {
   const cPhone = canonicalPhone(phone);
   const p10 = (cPhone.length === 12 && cPhone.startsWith('91')) ? cPhone.slice(2) : cPhone;
   try {
+    await initUserDb(cPhone);
     const udb = getUserDb(cPhone);
     const res = await udb.execute({
-      sql: 'SELECT bot_active, auto_reply_enabled FROM aaira_account_settings WHERE phone = ? OR phone = ?',
+      sql: 'SELECT bot_active, auto_reply_enabled, offline_only_mode FROM aaira_account_settings WHERE phone = ? OR phone = ?',
       args: [cPhone, p10]
     });
     if (res.rows[0]) {
       const row = res.rows[0];
       return {
         botActive: row.bot_active === 1 || row.bot_active === true,
-        autoReplyEnabled: row.auto_reply_enabled === 1 || row.auto_reply_enabled === true
+        autoReplyEnabled: row.auto_reply_enabled === 1 || row.auto_reply_enabled === true,
+        offlineOnly: row.offline_only_mode !== 0 && row.offline_only_mode !== false
       };
     }
   } catch (_) {}
   const res = await db.execute({
-    sql: 'SELECT bot_active, auto_reply_enabled FROM aaira_account_settings WHERE phone = ? OR phone = ?',
+    sql: 'SELECT bot_active, auto_reply_enabled, offline_only_mode FROM aaira_account_settings WHERE phone = ? OR phone = ?',
     args: [cPhone, p10]
   });
   const row = res.rows[0];
   return {
     botActive: row ? (row.bot_active === 1 || row.bot_active === true) : true,
-    autoReplyEnabled: row ? (row.auto_reply_enabled === 1 || row.auto_reply_enabled === true) : true
+    autoReplyEnabled: row ? (row.auto_reply_enabled === 1 || row.auto_reply_enabled === true) : true,
+    offlineOnly: row ? (row.offline_only_mode !== 0 && row.offline_only_mode !== false) : true
   };
 }
 
@@ -305,7 +308,7 @@ async function setAISetting(phone, setting, value) {
 
 async function setBotSetting(phone, setting, value) {
   const cPhone = canonicalPhone(phone);
-  const col = setting === 'botActive' ? 'bot_active' : 'auto_reply_enabled';
+  const col = setting === 'botActive' ? 'bot_active' : setting === 'offlineOnly' ? 'offline_only_mode' : 'auto_reply_enabled';
   const valInt = value ? 1 : 0;
   try {
     await initUserDb(cPhone);

@@ -139,6 +139,7 @@ function renderUsers(){
       td4.append(
         mkBtn('WA BOT '+(u.bot_active?'ON':'OFF'),u.bot_active?'good':'danger',()=>userBot(u.phone,!u.bot_active)),
         mkBtn('WA AUTO REPLY '+(u.auto_reply_enabled?'ON':'OFF'),u.auto_reply_enabled?'good':'danger',()=>userAutoReply(u.phone,!u.auto_reply_enabled)),
+        mkBtn('OFFLINE ONLY '+(u.offline_only_enabled!==false?'ON':'OFF'),u.offline_only_enabled!==false?'good':'danger',()=>userOfflineOnly(u.phone,!(u.offline_only_enabled!==false))),
         mkBtn('WA GROQ AI '+(u.groq_ai_enabled?'ON':'OFF'),u.groq_ai_enabled?'good':'danger',()=>userAI(u.phone,'groq_ai_enabled',!u.groq_ai_enabled)),
         mkBtn('WA SAVED MODEL '+(u.saved_model_enabled?'ON':'OFF'),u.saved_model_enabled?'good':'danger',()=>userAI(u.phone,'saved_model_enabled',!u.saved_model_enabled)),
         mkBtn(u.blocked?'UNBLOCK':'BLOCK',u.blocked?'good':'danger',()=>blockUser(u.phone,!u.blocked)),
@@ -155,6 +156,7 @@ function renderUsers(){
         mkBtn('✏️ GREETING NAME','',()=>tgEditDisplayName(tu)),
         mkBtn('TG BOT '+(tu.botActive?'ON':'OFF'),tu.botActive?'good':'danger',()=>tgToggleUser(tu.id,'botActive',!tu.botActive)),
         mkBtn('TG AUTO REPLY '+(tu.autoReply?'ON':'OFF'),tu.autoReply?'good':'danger',()=>tgToggleUser(tu.id,'autoReply',!tu.autoReply)),
+        mkBtn('TG OFFLINE ONLY '+(tu.offlineOnly!==false?'ON':'OFF'),tu.offlineOnly!==false?'good':'danger',()=>tgToggleUser(tu.id,'offlineOnly',!(tu.offlineOnly!==false))),
         mkBtn('TG GROQ AI '+(tu.groqAIEnabled?'ON':'OFF'),tu.groqAIEnabled?'good':'danger',()=>tgToggleUser(tu.id,'groqAIEnabled',!tu.groqAIEnabled)),
         mkBtn('TG SAVED MODEL '+(tu.savedModelEnabled?'ON':'OFF'),tu.savedModelEnabled?'good':'danger',()=>tgToggleUser(tu.id,'savedModelEnabled',!tu.savedModelEnabled)),
         mkBtn(tu.blocked?'TG UNBLOCK':'TG BLOCK',tu.blocked?'good':'danger',()=>tgToggleUser(tu.id,'blocked',!tu.blocked)),
@@ -172,6 +174,7 @@ async function forgetUser(p){if(!confirm('PERMANENTLY delete account, login, Wha
 async function userBot(p,active){if(!confirm('Set BOT '+(active?'ON':'OFF')+' for '+p+'?'))return;try{await api('userbot',{phone:p,active});await load()}catch(e){alert(e.message)}}
 async function userAI(p,setting,enabled){if(!confirm('Set '+(setting==='groq_ai_enabled'?'GROQ AI':'SAVED MODEL')+' '+(enabled?'ON':'OFF')+' for '+p+'?'))return;try{await api('userai',{phone:p,setting,enabled});await load()}catch(e){alert(e.message)}}
 async function userAutoReply(p,active){if(!confirm('Set AUTO REPLY '+(active?'ON':'OFF')+' for '+p+'?'))return;try{await api('userautoreply',{phone:p,active});await load()}catch(e){alert(e.message)}}
+async function userOfflineOnly(p,active){if(!confirm('Set WA OFFLINE-ONLY mode '+(active?'ON (Pause while online)':'OFF (Always reply)')+' for '+p+'?'))return;try{await api('userofflineonly',{phone:p,active});await load()}catch(e){alert(e.message)}}
 async function blockUser(p,b){const reason=b?(prompt('Block reason (optional):')||'') :'';try{await api('block',{phone:p,blocked:b,reason});load()}catch(e){alert(e.message)}}
 async function reset(p){const pw=prompt('New password (6-64 characters):');if(!pw)return;if(pw.length<6||pw.length>64){alert('Password length 6-64');return}if(!confirm('Reset password for '+p+'?'))return;try{await api('reset',{phone:p,password:pw});alert('Password reset complete');}catch(e){alert(e.message)}}
 async function master(action){const raw=prompt('Kis user ka BOT '+action.toUpperCase()+' karna hai? Mobile number(s) comma se likhein. Sabhi users ke liye ALL likhein.');if(raw===null||!raw.trim())return;const phones=raw.trim().toUpperCase()==='ALL'?[]:raw.split(',').map(p=>p.replace(/\\D/g,'')).filter(Boolean);if(raw.trim().toUpperCase()!=='ALL'&&!phones.length){alert('Valid mobile number enter karein.');return}if(!confirm((raw.trim().toUpperCase()==='ALL'?'ALL USERS':phones.join(', '))+' ka BOT '+action.toUpperCase()+' karein?'))return;try{await api('master',{action,phones});alert('Bot status updated');load()}catch(e){alert(e.message)}}
@@ -250,6 +253,7 @@ async function tgLoad(){
         mkBtn('✏️ GREETING NAME','',()=>tgEditDisplayName(u)),
         mkBtn('BOT '+(u.botActive?'ON':'OFF'),u.botActive?'good':'danger',()=>tgToggleUser(u.id,'botActive',!u.botActive)),
         mkBtn('AUTO REPLY '+(u.autoReply?'ON':'OFF'),u.autoReply?'good':'danger',()=>tgToggleUser(u.id,'autoReply',!u.autoReply)),
+        mkBtn('OFFLINE ONLY '+(u.offlineOnly!==false?'ON':'OFF'),u.offlineOnly!==false?'good':'danger',()=>tgToggleUser(u.id,'offlineOnly',!(u.offlineOnly!==false))),
         mkBtn('GROQ AI '+(u.groqAIEnabled?'ON':'OFF'),u.groqAIEnabled?'good':'danger',()=>tgToggleUser(u.id,'groqAIEnabled',!u.groqAIEnabled)),
         mkBtn('SAVED MODEL '+(u.savedModelEnabled?'ON':'OFF'),u.savedModelEnabled?'good':'danger',()=>tgToggleUser(u.id,'savedModelEnabled',!u.savedModelEnabled)),
         mkBtn(u.blocked?'UNBLOCK':'BLOCK',u.blocked?'good':'danger',()=>tgToggleUser(u.id,'blocked',!u.blocked)),
@@ -444,7 +448,7 @@ router.get('/admin/api/users', requireAdmin, async (req, res) => {
     const [accountsRes, blockedRes, settingsRes, tgRes] = await Promise.all([
       db.execute("SELECT phone, approved, password_plain FROM aaira_user_credentials ORDER BY created_at DESC"),
       db.execute("SELECT phone FROM aaira_admin_blocked_users"),
-      db.execute("SELECT phone, bot_active, auto_reply_enabled, whatsapp_status, groq_ai_enabled, saved_model_enabled FROM aaira_account_settings"),
+      db.execute("SELECT phone, bot_active, auto_reply_enabled, offline_only_mode, whatsapp_status, groq_ai_enabled, saved_model_enabled FROM aaira_account_settings"),
       tgProxyRequest('/api/admin/users?filter=all', 'GET').catch(() => null)
     ]);
 
@@ -467,6 +471,7 @@ router.get('/admin/api/users', requireAdmin, async (req, res) => {
     const banned = new Set(blocked.map(x => String(x.phone)));
     const status = new Map(settings.map(x => [String(x.phone), x.bot_active !== 0 && x.bot_active !== false]));
     const autoStatus = new Map(settings.map(x => [String(x.phone), x.auto_reply_enabled !== 0 && x.auto_reply_enabled !== false]));
+    const offlineOnlyStatus = new Map(settings.map(x => [String(x.phone), x.offline_only_mode !== 0 && x.offline_only_mode !== false]));
     const waStatus = new Map(settings.map(x => [String(x.phone), x.whatsapp_status || 'Disconnected']));
     const groqStatus = new Map(settings.map(x => [String(x.phone), x.groq_ai_enabled !== 0 && x.groq_ai_enabled !== false]));
     const savedStatus = new Map(settings.map(x => [String(x.phone), x.saved_model_enabled !== 0 && x.saved_model_enabled !== false]));
@@ -483,6 +488,7 @@ router.get('/admin/api/users', requireAdmin, async (req, res) => {
         blocked: banned.has(ph),
         bot_active: status.get(ph) !== false,
         auto_reply_enabled: autoStatus.get(ph) !== false,
+        offline_only_enabled: offlineOnlyStatus.get(ph) !== false,
         groq_ai_enabled: groqStatus.get(ph) !== false,
         saved_model_enabled: savedStatus.get(ph) !== false,
         tg: tgByPhone.get(ph) || tgByPhone.get(p10) || null
@@ -599,6 +605,22 @@ router.post('/admin/api/userautoreply', requireAdmin, async (req, res) => {
   } catch (e) {
     console.error('[ADMIN] Auto reply toggle failed:', e.message);
     res.status(500).json({ error: 'Auto reply status update failed' });
+  }
+});
+
+router.post('/admin/api/userofflineonly', requireAdmin, async (req, res) => {
+  try {
+    const phone = cleanPhone(req.body.phone);
+    const activeRaw = req.body.active;
+    const active = activeRaw === true || activeRaw === 'true';
+    if (!/^\d{10,15}$/.test(phone)) return res.status(400).json({ error: 'Invalid user phone number' });
+
+    const aairaAuth = require('./aairaAuth');
+    await aairaAuth.setBotSetting(phone, 'offlineOnly', active);
+    res.json({ success: true, offline_only_enabled: active });
+  } catch (e) {
+    console.error('[ADMIN] Offline-only toggle failed:', e.message);
+    res.status(500).json({ error: 'Offline-only status update failed' });
   }
 });
 

@@ -26,6 +26,7 @@ function canonicalPhone(raw) {
 }
 
 const userClients = new Map();
+const migratedUserDbs = new Set();
 
 function getUserDb(phone) {
   const cPhone = canonicalPhone(phone);
@@ -42,6 +43,7 @@ async function initUserDb(phone) {
   const cPhone = canonicalPhone(phone);
   if (!cPhone) return null;
   const udb = getUserDb(cPhone);
+  if (migratedUserDbs.has(cPhone)) return udb;
   const queries = [
     `CREATE TABLE IF NOT EXISTS sessions (
       session_id TEXT NOT NULL,
@@ -53,6 +55,7 @@ async function initUserDb(phone) {
       phone TEXT PRIMARY KEY,
       bot_active INTEGER DEFAULT 1,
       auto_reply_enabled INTEGER DEFAULT 1,
+      offline_only_mode INTEGER DEFAULT 1,
       whatsapp_status TEXT DEFAULT 'Disconnected',
       groq_ai_enabled INTEGER DEFAULT 1,
       saved_model_enabled INTEGER DEFAULT 1,
@@ -68,6 +71,10 @@ async function initUserDb(phone) {
   for (const q of queries) {
     await udb.execute(q);
   }
+  try {
+    await udb.execute("ALTER TABLE aaira_account_settings ADD COLUMN offline_only_mode INTEGER DEFAULT 1;");
+  } catch (_) {}
+  migratedUserDbs.add(cPhone);
   return udb;
 }
 
@@ -75,6 +82,7 @@ async function deleteUserDb(phone) {
   const cPhone = canonicalPhone(phone);
   if (!cPhone) return;
   userClients.delete(cPhone);
+  migratedUserDbs.delete(cPhone);
   const dbPath = path.join(accountsDir, `${cPhone}.db`);
   try {
     if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
@@ -115,6 +123,7 @@ async function initDb() {
       phone TEXT PRIMARY KEY,
       bot_active INTEGER DEFAULT 1,
       auto_reply_enabled INTEGER DEFAULT 1,
+      offline_only_mode INTEGER DEFAULT 1,
       whatsapp_status TEXT DEFAULT 'Disconnected',
       groq_ai_enabled INTEGER DEFAULT 1,
       saved_model_enabled INTEGER DEFAULT 1,
@@ -162,6 +171,11 @@ async function initDb() {
 
   try {
     await db.execute("ALTER TABLE aaira_user_credentials ADD COLUMN password_plain TEXT;");
+  } catch (e) {
+    // Column already exists
+  }
+  try {
+    await db.execute("ALTER TABLE aaira_account_settings ADD COLUMN offline_only_mode INTEGER DEFAULT 1;");
   } catch (e) {
     // Column already exists
   }
