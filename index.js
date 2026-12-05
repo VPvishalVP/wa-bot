@@ -19,9 +19,10 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
 
 app.use('/api/live-chat/send-photo', express.json({ limit: '7mb' }));
+app.use('/api/tg/telegram/send-photo', express.json({ limit: '7mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
-const { db, initDb } = require('./db');
+const { db, initDb, getUserDb, initUserDb } = require('./db');
 const adminRouter = require('./adminRouter');
 app.use(adminRouter);
 async function rejectBlockedAccount(req,res,next){try{const phone=canonicalPhone(req.body.phone);if(phone&&await adminRouter.isBlocked(phone))return res.status(403).json({error:'This AAIRA account has been blocked by admin.'});next();}catch(e){console.error('[ADMIN] Block check failed:',e.message);res.status(503).json({error:'Account access check unavailable.'});}}
@@ -328,7 +329,7 @@ const dashboardHtml = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AAIRA | WhatsApp Assistant</title>
+<title>AAIRA | WhatsApp &amp; Telegram Assistant</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:#f4f4f4;font-family:Arial,sans-serif;
@@ -339,6 +340,11 @@ background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.045) 50%,tra
 header{text-align:center;padding:25px 10px}
 .logo{font-size:38px;font-weight:900;letter-spacing:5px;text-shadow:0 0 18px #ddd}
 .subtitle{color:#aaa;letter-spacing:2px;margin-top:8px}
+.bot-switch-bar{display:flex;gap:10px;max-width:460px;margin:14px auto 8px}
+.bot-switch-btn{flex:1;padding:12px 14px;font-size:14px;border:1px solid #555;border-radius:12px;background:rgba(10,10,12,.72);color:#ddd}
+.bot-switch-btn.active-platform{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7;box-shadow:0 0 14px rgba(16,185,129,0.25)}
+.tg-folder-btn{flex:1;padding:7px 9px;font-size:12px;margin:0}
+.tg-folder-btn.active-folder{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7}
 .panel{background:rgba(15,15,15,.58);border:1px solid #555;border-radius:18px;
 padding:22px;margin:16px 0;box-shadow:0 0 22px rgba(255,255,255,.06)}
 h2{font-size:17px;letter-spacing:1.5px;margin:0 0 16px;color:#eee}
@@ -375,12 +381,17 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
 <header id="mainHeader">
   <div class="logo">AAIRA ✦</div>
   <div class="subtitle">VIHUHUHU KA OFFLINE ASSISTANT</div>
-  <div class="row" style="max-width:440px;margin:14px auto 6px">
+  <div class="bot-switch-bar">
+    <button type="button" id="userTabWa" class="bot-switch-btn active-platform" onclick="switchUserPlatform('wa')">💬 WHATSAPP BOT</button>
+    <button type="button" id="userTabTg" class="bot-switch-btn" onclick="switchUserPlatform('tg')">✈️ TELEGRAM BOT</button>
+  </div>
+  <div id="waHeaderActions" class="row" style="max-width:440px;margin:10px auto 6px">
     <button id="openLiveDashboard" onclick="openLiveDashboard()" style="flex:1;font-size:15px">💬 LIVE WHATSAPP</button>
     <button type="button" onclick="openAairaSupport()" style="flex:1;font-size:15px">✨ AAIRA SUPPORT</button>
   </div>
   <button type="button" onclick="userLogout()" style="max-width:140px;margin:6px auto;font-size:12px;background:rgba(40,10,10,0.6);border-color:#7f1d1d;color:#fca5a5">🚪 LOGOUT</button>
 </header>
+<div id="waMainCards">
 <section class="panel">
   <div class="status"><h2>WHATSAPP CONNECTION</h2><span id="connection" class="pill red">Disconnected ❌</span></div>
   <div id="waIdentity" class="note" style="margin-top:12px;display:none;background:#111;padding:12px;border-radius:10px;border-left:3px solid #10b981"><b id="waProfileName" style="color:#6ee7b7"></b><div id="waProfileNumber" style="margin-top:4px"></div><div id="waDeviceName" style="margin-top:4px;color:#aaa"></div></div>
@@ -488,6 +499,133 @@ Welcome message — First message from each sender
 AAIRA AI assistant smart replies</pre>
   <p class="note">Dashboard theme: Gothic Dark • Black & White • Silver glow</p>
 </section>
+</div>
+
+<div id="tgUserView" style="display:none">
+  <section class="panel" id="tgAuthCard" style="display:none">
+    <h2>✈️ LINK / LOGIN TELEGRAM BOT</h2>
+    <p class="note">Apne isi WhatsApp dashboard ke andar Telegram bot use karne ke liye ek baar Telegram account login ya create karein.</p>
+    <div class="row" style="margin:10px 0">
+      <button type="button" id="tgModeLoginBtn" onclick="setTgAuthMode('login')" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">LOGIN</button>
+      <button type="button" id="tgModeRegBtn" onclick="setTgAuthMode('register')">REGISTER NEW</button>
+    </div>
+    <div id="tgLoginBox">
+      <label>Username ya 10-digit mobile number</label>
+      <input id="tgLoginId" placeholder="Username ya 10-digit number">
+      <label>Password</label>
+      <input id="tgLoginPass" type="password" placeholder="Password">
+      <button type="button" id="tgLoginSubmitBtn" onclick="tgLoginAction()" style="width:100%">LOGIN TELEGRAM ACCOUNT ↗</button>
+    </div>
+    <div id="tgRegBox" style="display:none">
+      <label>Full Name</label>
+      <input id="tgRegName" maxlength="60" placeholder="Apna naam">
+      <label>10-digit Mobile Number (+91 auto)</label>
+      <input id="tgRegPhone" inputmode="numeric" maxlength="10" placeholder="9876543210">
+      <label>Username (3-24 chars: a-z, 0-9, _)</label>
+      <input id="tgRegUser" maxlength="24" placeholder="username">
+      <label>Password (min 8 chars)</label>
+      <input id="tgRegPass" type="password" minlength="8" placeholder="Kam se kam 8 akshar">
+      <label>Confirm Password</label>
+      <input id="tgRegPass2" type="password" minlength="8" placeholder="Dobara password">
+      <button type="button" id="tgRegSubmitBtn" onclick="tgRegisterAction()" style="width:100%">CREATE &amp; OPEN TELEGRAM BOT ↗</button>
+    </div>
+    <p id="tgAuthMsg" class="note" style="color:#fca5a5;margin-top:8px"></p>
+  </section>
+
+  <div id="tgMainPanel" style="display:none">
+    <div id="tgMainCards">
+      <section class="panel">
+        <div class="row" style="margin-bottom:12px">
+          <button type="button" onclick="openTgLiveDashboard()" style="flex:2;background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7;font-size:15px">💬 LIVE TELEGRAM</button>
+          <button type="button" onclick="tgRefreshStatus()" style="flex:1">↻ REFRESH</button>
+          <button type="button" onclick="tgUnlinkPanelAccount()" style="flex:1;background:rgba(45,15,15,0.7);border-color:#dc2626;color:#fca5a5">🚪 SWITCH TG</button>
+        </div>
+        <div class="status"><h2>TELEGRAM CONNECTION</h2><span id="tgConnPill" class="pill red">Disconnected ❌</span></div>
+        <div id="tgIdentityBox" class="note" style="margin-top:12px;display:none;background:#111;padding:12px;border-radius:10px;border-left:3px solid #10b981">
+          <b id="tgIdName" style="color:#6ee7b7"></b>
+          <div id="tgIdHandle" style="margin-top:4px"></div>
+          <div id="tgIdAccount" style="margin-top:4px;color:#aaa"></div>
+        </div>
+        <div class="status" style="margin-top:10px"><span>Bot Status</span><span id="tgBotPill" class="pill red">OFF ❌</span></div>
+        <div class="status" style="margin-top:10px"><span>Auto Reply</span><span id="tgAutoPill" class="pill red">OFF ❌</span></div>
+        <div class="row" style="margin-top:15px"><button type="button" onclick="tgSetBot(true)">BOT ON</button><button type="button" onclick="tgSetBot(false)">BOT OFF</button></div>
+        <div class="row"><button type="button" onclick="tgSetAuto(true)">AUTO-REPLY ON</button><button type="button" onclick="tgSetAuto(false)">AUTO-REPLY OFF</button></div>
+        <div class="row" style="margin-top:10px">
+          <button type="button" id="tgDisconnectBtn" onclick="tgDisconnectSession()" style="display:none;background:rgba(45,15,15,0.7);border-color:#dc2626;color:#fca5a5">🔌 DISCONNECT TELEGRAM</button>
+        </div>
+      </section>
+
+      <section class="panel" id="tgConnectPanel">
+        <h2>📱 CONNECT / LINK TELEGRAM</h2>
+        <p class="note" id="tgConnectNote">Apna Telegram number enter karein aur 5-digit OTP code se connect karein.</p>
+        <p id="tgCfgWarn" class="note" style="display:none;color:#fde68a;background:rgba(120,53,15,0.35);padding:10px;border-radius:10px;border:1px solid #f59e0b"></p>
+        <div id="tgStepPhone">
+          <label>Telegram number (10-digit ya +91)</label>
+          <input id="tgPhoneInp" inputmode="tel" placeholder="9876543210 ya +919876543210">
+          <div class="row">
+            <button type="button" id="tgReqCodeBtn" onclick="tgRequestCode(false)">🔗 GET LOGIN CODE</button>
+            <button type="button" id="tgForceCodeBtn" onclick="tgRequestCode(true)" style="background:rgba(45,15,15,0.7);border-color:#dc2626">🔄 RESET &amp; RE-LINK</button>
+          </div>
+        </div>
+        <div id="tgStepCode" style="display:none">
+          <label>Telegram 5-digit Login Code</label>
+          <input id="tgOtpInp" inputmode="numeric" placeholder="Telegram app me aaya 5-digit code">
+          <div class="row">
+            <button type="button" id="tgVerifyCodeBtn" onclick="tgVerifyCode()" style="background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7">✅ VERIFY CODE</button>
+            <button type="button" id="tgResendBtn" onclick="tgResendCode()">↻ RESEND CODE</button>
+            <button type="button" onclick="tgResetSteps()">← CHANGE</button>
+          </div>
+        </div>
+        <div id="tgStep2fa" style="display:none">
+          <label>Telegram Two-Step Verification (2FA) Password</label>
+          <input id="tg2faInp" type="password" placeholder="Telegram 2FA password">
+          <div class="row">
+            <button type="button" id="tgVerify2faBtn" onclick="tgVerify2fa()" style="background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7">🔓 VERIFY 2FA</button>
+            <button type="button" onclick="tgResetSteps()">← CANCEL</button>
+          </div>
+        </div>
+        <p id="tgPairMsg" class="note" style="margin-top:10px;color:#6ee7b7"></p>
+        <p id="tgPairErr" class="note" style="color:#fca5a5"></p>
+      </section>
+
+      <section class="panel">
+        <h2>💗 TELEGRAM GREETING NAME</h2>
+        <input id="tgDisplayNameInp" maxlength="40" placeholder="VIHUHUHU">
+        <button type="button" onclick="tgSaveDisplayName()" style="width:100%">SAVE GREETING NAME</button>
+        <p id="tgDisplayNameMsg" class="note">Default: VIHUHUHU</p>
+      </section>
+    </div>
+
+    <section class="panel" id="tgLivePanel" style="display:none">
+      <div class="row" style="margin-bottom:10px">
+        <button type="button" onclick="backToTgDashboard()" style="flex:1">← BACK TO TELEGRAM</button>
+        <button type="button" id="tgRefreshChatsBtn" onclick="tgResyncChats()" style="flex:1;background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7">↻ REFRESH / SYNC ALL</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
+        <h2 style="margin:0">💬 LIVE TELEGRAM CHAT (<span id="tgChatTotal">0</span>)</h2>
+        <span id="tgStreamPill" class="pill green" style="font-size:11px;padding:4px 10px">Live auto-sync ready</span>
+      </div>
+      <div class="row" style="margin:8px 0 6px;gap:6px">
+        <button type="button" id="tgTabPersonal" class="tg-folder-btn active-folder" onclick="setTgFolder('direct')">👤 PERSONAL (<span id="tgCntPersonal">0</span>)</button>
+        <button type="button" id="tgTabChannels" class="tg-folder-btn" onclick="setTgFolder('unmuted_channels')">🔔 CHANNELS (<span id="tgCntChannels">0</span>)</button>
+        <button type="button" id="tgTabGroups" class="tg-folder-btn" onclick="setTgFolder('groups')">👥 GROUPS (<span id="tgCntGroups">0</span>)</button>
+        <button type="button" id="tgTabAll" class="tg-folder-btn" onclick="setTgFolder('all')">ALL (<span id="tgCntAll">0</span>)</button>
+      </div>
+      <input id="tgChatSearch" oninput="renderTgChats()" placeholder="🔍 Telegram chat naam ya username search karein..." style="margin:4px 0 10px;background:rgba(5,5,5,.75);font-size:13px;padding:9px 12px">
+      <div id="tgActiveHeader" style="font-size:13px;font-weight:700;color:#6ee7b7;margin:4px 0 8px"></div>
+      <div class="chat-layout">
+        <div id="tgChatContacts" class="chat-contacts"><p class="note">Telegram chats yahan aayenge</p></div>
+        <div id="tgChatMessages" class="chat-messages"><p class="note">Left se koi Telegram chat chunein.</p></div>
+      </div>
+      <div class="chat-compose">
+        <input id="tgPhotoFileInp" type="file" accept="image/*" style="display:none">
+        <button type="button" id="tgAttachPhotoBtn" onclick="triggerTgPhotoPick()" disabled title="Telegram Photo bhejein" style="margin:0;padding:12px 14px">📷</button>
+        <input id="tgReplyInp" placeholder="Telegram reply likhein (Press Enter)..." maxlength="4000" disabled onkeydown="if(event.key==='Enter')tgSendMessage()">
+        <button type="button" id="tgSendBtn" onclick="tgSendMessage()" disabled>SEND</button>
+      </div>
+    </section>
+  </div>
+</div>
 <footer>AAIRA • Gothic Dark Theme</footer>
 </div>
 <script>
@@ -550,6 +688,14 @@ async function refreshStatus(){
       if(dashboard){dashboard.style.setProperty('display','block','important');dashboard.style.setProperty('visibility','visible','important');}
       const waInput=document.getElementById('waPhone');
       if(waInput && !waInput.value && d.ownerPhone) waInput.value=d.ownerPhone;
+      if(d.ownerPhone){
+        window.__waOwnerPhone=d.ownerPhone;
+        const p10=String(d.ownerPhone).replace(/[^0-9]/g,'').slice(-10);
+        const trp=document.getElementById('tgRegPhone');
+        if(trp&&!trp.value&&p10.length===10)trp.value=p10;
+        const tli=document.getElementById('tgLoginId');
+        if(tli&&!tli.value&&p10.length===10)tli.value=p10;
+      }
     }
     const c=document.getElementById('connection');
     const isConn = (d.connection === 'Connected');
@@ -824,14 +970,10 @@ function stopLiveChatPolling(){
 }
 
 async function openLiveDashboard(){
-  const wrap=document.querySelector('.wrap');
-  for(const el of wrap.children){
-    if(el.id==='liveChatPanel'){
-      el.style.display='block';
-    }else{
-      el.style.display='none';
-    }
-  }
+  document.getElementById('mainHeader').style.display='none';
+  document.getElementById('waMainCards').style.display='none';
+  document.getElementById('tgUserView').style.display='none';
+  document.getElementById('liveChatPanel').style.display='block';
   document.getElementById('liveChatPanel').scrollIntoView({behavior:'smooth',block:'start'});
   await syncLiveChatHistory();
   renderLiveChats();
@@ -845,9 +987,10 @@ function backToMainDashboard(){
     try{liveChatSource.close();}catch(_){}
     liveChatSource=null;
   }
-  const wrap=document.querySelector('.wrap');
-  for(const el of wrap.children){el.style.display='';}
+  document.getElementById('mainHeader').style.display='';
   document.getElementById('liveChatPanel').style.display='none';
+  document.getElementById('waMainCards').style.display='block';
+  document.getElementById('tgUserView').style.display='none';
   window.scrollTo({top:0,behavior:'smooth'});
 }
 
@@ -1306,6 +1449,275 @@ document.getElementById('waPhotoFileInput').addEventListener('change',async func
   finally{btn.disabled=false;}
 });
 syncLiveChatHistory();
+
+let activePlatform='wa',tgCachedChats=[],tgSelectedChatId=null,tgFolder='direct',tgStreamSource=null,tgReconnectTried=false;
+function switchUserPlatform(platform){
+  activePlatform=platform==='tg'?'tg':'wa';
+  const isTg=activePlatform==='tg';
+  document.getElementById('userTabWa').classList.toggle('active-platform',!isTg);
+  document.getElementById('userTabTg').classList.toggle('active-platform',isTg);
+  document.getElementById('waHeaderActions').style.display=isTg?'none':'flex';
+  document.getElementById('waMainCards').style.display=isTg?'none':'block';
+  document.getElementById('liveChatPanel').style.display='none';
+  document.getElementById('tgUserView').style.display=isTg?'block':'none';
+  if(isTg){tgRefreshStatus();}else{backToMainDashboard();}
+}
+async function tgApi(path,body){
+  const r=await fetch('/api/tg'+path,{
+    method:body!==undefined?'POST':'GET',
+    credentials:'same-origin',
+    cache:'no-store',
+    headers:body!==undefined?{'Content-Type':'application/json'}:{},
+    body:body!==undefined?JSON.stringify(body):undefined
+  });
+  const d=await r.json().catch(()=>({}));
+  if(r.status===401&&path!=='/login'&&path!=='/register'){
+    document.getElementById('tgAuthCard').style.display='block';
+    document.getElementById('tgMainPanel').style.display='none';
+  }
+  if(!r.ok)throw new Error(d.error||('Request failed ('+r.status+')'));
+  return d;
+}
+function setTgAuthMode(mode){
+  const reg=mode==='register';
+  document.getElementById('tgLoginBox').style.display=reg?'none':'block';
+  document.getElementById('tgRegBox').style.display=reg?'block':'none';
+  document.getElementById('tgModeLoginBtn').style.cssText=reg?'':'background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7';
+  document.getElementById('tgModeRegBtn').style.cssText=reg?'background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7':'';
+  document.getElementById('tgAuthMsg').textContent='';
+}
+async function tgLoginAction(){
+  const btn=document.getElementById('tgLoginSubmitBtn'),msg=document.getElementById('tgAuthMsg');
+  btn.disabled=true;msg.textContent='⏳ Telegram account login ho raha hai...';
+  try{
+    await tgApi('/login',{identifier:document.getElementById('tgLoginId').value.trim(),password:document.getElementById('tgLoginPass').value});
+    document.getElementById('tgLoginPass').value='';
+    msg.textContent='';
+    await tgRefreshStatus();
+  }catch(e){msg.textContent='❌ '+e.message;}
+  finally{btn.disabled=false;}
+}
+async function tgRegisterAction(){
+  const btn=document.getElementById('tgRegSubmitBtn'),msg=document.getElementById('tgAuthMsg');
+  const pw=document.getElementById('tgRegPass').value,pw2=document.getElementById('tgRegPass2').value;
+  if(pw!==pw2){msg.textContent='❌ Dono password match nahi kar rahe.';return;}
+  btn.disabled=true;msg.textContent='⏳ Telegram account banaya ja raha hai...';
+  try{
+    await tgApi('/register',{
+      name:document.getElementById('tgRegName').value.trim(),
+      phone:document.getElementById('tgRegPhone').value.replace(/[^0-9]/g,'').slice(0,10),
+      username:document.getElementById('tgRegUser').value.trim(),
+      password:pw,confirmPassword:pw2
+    });
+    document.getElementById('tgRegPass').value='';document.getElementById('tgRegPass2').value='';
+    msg.textContent='';
+    await tgRefreshStatus();
+  }catch(e){msg.textContent='❌ '+e.message;}
+  finally{btn.disabled=false;}
+}
+async function tgUnlinkPanelAccount(){
+  if(!confirm('Kisi aur Telegram account se login karne ke liye switch karein?'))return;
+  try{await tgApi('/logout',{});}catch(_){}
+  if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}
+  document.getElementById('tgMainPanel').style.display='none';
+  document.getElementById('tgAuthCard').style.display='block';
+}
+async function tgRefreshStatus(){
+  try{
+    const d=await tgApi('/me');
+    document.getElementById('tgAuthCard').style.display='none';
+    document.getElementById('tgMainPanel').style.display='block';
+    const u=d.user||{};
+    document.getElementById('tgDisplayNameInp').value=d.displayName||u.name||u.username||'VIHUHUHU';
+    document.getElementById('tgDisplayNameMsg').textContent='Current greeting name: '+(d.displayName||'VIHUHUHU');
+    const warn=document.getElementById('tgCfgWarn');
+    warn.style.display=d.telegramConfigured===false?'block':'none';
+    if(d.telegramConfigured===false)warn.textContent='⚠️ TELEGRAM_API_ID aur TELEGRAM_API_HASH configure nahi hain.';
+    const connected=!!(u.telegram&&u.telegram.connected);
+    const live=!!(u.telegram&&u.telegram.live);
+    const cp=document.getElementById('tgConnPill');
+    if(connected&&live){cp.textContent='Connected ✅';cp.className='pill green';}
+    else if(connected){cp.textContent='Reconnecting ⏳';cp.className='pill red';if(!tgReconnectTried&&d.telegramConfigured!==false){tgReconnectTried=true;tgApi('/telegram/reconnect',{}).then(()=>tgRefreshStatus()).catch(()=>{});}}
+    else{cp.textContent='Disconnected ❌';cp.className='pill red';}
+    document.getElementById('tgConnectPanel').style.display=(connected&&live)?'none':'block';
+    document.getElementById('tgDisconnectBtn').style.display=connected?'block':'none';
+    document.getElementById('tgIdentityBox').style.display=connected?'block':'none';
+    if(connected){
+      document.getElementById('tgIdName').textContent='Linked Account: '+(u.telegram.firstName||u.name||'Telegram User');
+      document.getElementById('tgIdHandle').textContent=(u.telegram.username?'@'+u.telegram.username+' · ':'')+(u.telegram.phone||'');
+      document.getElementById('tgIdAccount').textContent='TG User: @'+(u.username||'')+(u.phone?' · '+u.phone:'');
+    }else if(!document.getElementById('tgPhoneInp').value&&(u.phone||window.__waOwnerPhone)){
+      document.getElementById('tgPhoneInp').value=u.phone||window.__waOwnerPhone;
+    }
+    const bp=document.getElementById('tgBotPill');bp.textContent=d.botActive!==false?'ON ✅':'OFF ❌';bp.className='pill '+(d.botActive!==false?'green':'red');
+    const ap=document.getElementById('tgAutoPill');ap.textContent=d.autoReply?'ON ✅':'OFF ❌';ap.className='pill '+(d.autoReply?'green':'red');
+    await tgLoadChats();
+  }catch(_){
+    document.getElementById('tgAuthCard').style.display='block';
+    document.getElementById('tgMainPanel').style.display='none';
+  }
+}
+async function tgSetBot(enabled){try{await tgApi('/telegram/bot-toggle',{enabled});await tgRefreshStatus();}catch(e){alert(e.message);}}
+async function tgSetAuto(enabled){try{await tgApi('/telegram/auto-reply',{enabled});await tgRefreshStatus();}catch(e){alert(e.message);}}
+async function tgSaveDisplayName(){try{const dn=document.getElementById('tgDisplayNameInp').value.trim();const d=await tgApi('/settings/display-name',{displayName:dn});document.getElementById('tgDisplayNameMsg').textContent=d.message||'Saved 💗';}catch(e){document.getElementById('tgDisplayNameMsg').textContent=e.message;}}
+function tgResetSteps(){document.getElementById('tgStepPhone').style.display='block';document.getElementById('tgStepCode').style.display='none';document.getElementById('tgStep2fa').style.display='none';document.getElementById('tgPairMsg').textContent='';document.getElementById('tgPairErr').textContent='';}
+async function tgRequestCode(force){
+  const err=document.getElementById('tgPairErr'),msg=document.getElementById('tgPairMsg');
+  const b1=document.getElementById('tgReqCodeBtn'),b2=document.getElementById('tgForceCodeBtn');
+  err.textContent='';msg.textContent='⏳ Telegram login code bheja ja raha hai...';b1.disabled=true;b2.disabled=true;
+  try{
+    const d=await tgApi('/telegram/send-code',{phone:document.getElementById('tgPhoneInp').value.trim(),force:!!force});
+    document.getElementById('tgStepPhone').style.display='none';
+    document.getElementById('tgStepCode').style.display='block';
+    msg.textContent='✅ '+(d.message||'Telegram app me aaya 5-digit code daalein.');
+  }catch(e){msg.textContent='';err.textContent='❌ '+e.message;}
+  finally{b1.disabled=false;b2.disabled=false;}
+}
+async function tgResendCode(){
+  const err=document.getElementById('tgPairErr'),msg=document.getElementById('tgPairMsg');
+  err.textContent='';msg.textContent='⏳ Code resend ho raha hai...';
+  try{const d=await tgApi('/telegram/resend-code',{});msg.textContent='✅ '+(d.message||'Code dobara bhej diya.');}catch(e){msg.textContent='';err.textContent='❌ '+e.message;}
+}
+async function tgVerifyCode(){
+  const btn=document.getElementById('tgVerifyCodeBtn'),err=document.getElementById('tgPairErr'),msg=document.getElementById('tgPairMsg');
+  err.textContent='';btn.disabled=true;
+  try{
+    const d=await tgApi('/telegram/verify-code',{code:document.getElementById('tgOtpInp').value.trim()});
+    if(d.needsPassword){
+      document.getElementById('tgStepCode').style.display='none';
+      document.getElementById('tgStep2fa').style.display='block';
+      msg.textContent='🔐 Telegram 2FA Password daalein:';
+    }else{tgResetSteps();await tgRefreshStatus();}
+  }catch(e){err.textContent='❌ '+e.message;}
+  finally{btn.disabled=false;}
+}
+async function tgVerify2fa(){
+  const btn=document.getElementById('tgVerify2faBtn'),err=document.getElementById('tgPairErr');
+  err.textContent='';btn.disabled=true;
+  try{
+    await tgApi('/telegram/verify-password',{password:document.getElementById('tg2faInp').value});
+    document.getElementById('tg2faInp').value='';tgResetSteps();await tgRefreshStatus();
+  }catch(e){err.textContent='❌ '+e.message;}
+  finally{btn.disabled=false;}
+}
+async function tgDisconnectSession(){if(!confirm('Telegram account disconnect karein?'))return;try{await tgApi('/telegram/disconnect',{});tgSelectedChatId=null;await tgRefreshStatus();}catch(e){alert(e.message);}}
+function openTgLiveDashboard(){
+  document.getElementById('mainHeader').style.display='none';
+  document.getElementById('tgMainCards').style.display='none';
+  document.getElementById('tgLivePanel').style.display='block';
+  tgLoadChats();
+  tgConnectStream();
+}
+function backToTgDashboard(){
+  if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}
+  document.getElementById('mainHeader').style.display='';
+  document.getElementById('tgLivePanel').style.display='none';
+  document.getElementById('tgMainCards').style.display='block';
+}
+function tgConnectStream(){
+  if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}
+  if(typeof EventSource==='undefined')return;
+  tgStreamSource=new EventSource('/api/tg/telegram/stream');
+  const sp=document.getElementById('tgStreamPill');
+  tgStreamSource.addEventListener('ready',()=>{if(sp){sp.textContent='Live auto-sync active';sp.className='pill green';}});
+  tgStreamSource.addEventListener('message',async(ev)=>{
+    try{const d=JSON.parse(ev.data);await tgLoadChats();if(tgSelectedChatId&&d.chatId===tgSelectedChatId){tgAppendBubble(d.message);const box=document.getElementById('tgChatMessages');box.scrollTop=box.scrollHeight;}}catch(_){}
+  });
+  tgStreamSource.onerror=()=>{if(sp){sp.textContent='Reconnecting…';sp.className='pill red';}};
+}
+function tgGetType(c){if(c&&(c.chatType==='personal'||c.chatType==='group'||c.chatType==='channel'))return c.chatType;return c&&c.isPrivate!==false?'personal':'group';}
+function setTgFolder(f){
+  tgFolder=f;
+  document.getElementById('tgTabPersonal').classList.toggle('active-folder',f==='direct');
+  document.getElementById('tgTabChannels').classList.toggle('active-folder',f==='unmuted_channels');
+  document.getElementById('tgTabGroups').classList.toggle('active-folder',f==='groups');
+  document.getElementById('tgTabAll').classList.toggle('active-folder',f==='all');
+  renderTgChats();
+}
+async function tgLoadChats(){try{const d=await tgApi('/telegram/chats');tgCachedChats=d.chats||[];renderTgChats();}catch(_){}}
+async function tgResyncChats(){const b=document.getElementById('tgRefreshChatsBtn');b.disabled=true;b.textContent='⏳ SYNCING...';try{await tgApi('/telegram/resync',{});await tgLoadChats();}catch(e){alert(e.message);}finally{b.disabled=false;b.textContent='↻ REFRESH / SYNC ALL';}}
+function renderTgChats(){
+  const all=tgCachedChats||[];
+  const pCnt=all.filter(c=>tgGetType(c)==='personal').length;
+  const cCnt=all.filter(c=>tgGetType(c)==='channel'&&!c.isMuted).length;
+  const gCnt=all.filter(c=>tgGetType(c)==='group').length;
+  document.getElementById('tgChatTotal').textContent=String(all.length);
+  document.getElementById('tgCntPersonal').textContent=String(pCnt);
+  document.getElementById('tgCntChannels').textContent=String(cCnt);
+  document.getElementById('tgCntGroups').textContent=String(gCnt);
+  document.getElementById('tgCntAll').textContent=String(all.length);
+  const q=(document.getElementById('tgChatSearch').value||'').trim().toLowerCase();
+  const vis=all.filter(c=>{
+    const t=tgGetType(c);
+    if(tgFolder==='direct'&&t!=='personal')return false;
+    if(tgFolder==='unmuted_channels'&&(t!=='channel'||c.isMuted))return false;
+    if(tgFolder==='groups'&&t!=='group')return false;
+    if(q){const hay=((c.title||'')+' '+(c.username||'')+' '+(c.id||'')).toLowerCase();if(!hay.includes(q))return false;}
+    return true;
+  });
+  const root=document.getElementById('tgChatContacts');root.replaceChildren();
+  if(!vis.length){const p=document.createElement('p');p.className='note';p.textContent=tgFolder==='direct'?'Koi personal Telegram chat nahi mila.':tgFolder==='unmuted_channels'?'Koi unmuted channel nahi mila.':'Koi Telegram chat nahi mila.';root.appendChild(p);return;}
+  vis.forEach(c=>{
+    const t=tgGetType(c);
+    const icon=t==='personal'?'👤 ':t==='channel'?(c.isMuted?'📢🔇 ':'📢🔔 '):'👥 ';
+    const b=document.createElement('button');b.type='button';
+    b.style.cssText='display:grid;gap:3px;width:100%;text-align:left;padding:10px 11px;margin:4px 0;background:'+(tgSelectedChatId===c.id?'rgba(16,185,129,0.16)':'rgba(16,16,20,0.85)')+';border:1px solid '+(tgSelectedChatId===c.id?'#10b981':'#444');
+    const st=document.createElement('strong');st.textContent=icon+(c.title||c.id);
+    const sm=document.createElement('small');sm.style.cssText='font-size:11px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';sm.textContent=c.lastMessage||'No messages';
+    b.append(st,sm);b.onclick=()=>tgOpenChat(c.id,true);root.appendChild(b);
+  });
+}
+function tgAppendBubble(m){
+  const box=document.getElementById('tgChatMessages');
+  if(!m||box.querySelector('[data-tg-mid="'+String(m.id)+'"]'))return;
+  const isMe=m.from==='me';
+  const el=document.createElement('div');
+  el.className='bubble '+(isMe?'out':'in');
+  el.dataset.tgMid=String(m.id||'');
+  if(m.botReply){const tg=document.createElement('div');tg.className='bot-tag';tg.textContent='✦ AAIRA Bot';el.appendChild(tg);}
+  if((m.hasPhoto||m.text==='🖼️ Photo')&&tgSelectedChatId&&m.id&&new RegExp('^[0-9]+$').test(String(m.id))){
+    const url='/api/tg/telegram/media/'+encodeURIComponent(tgSelectedChatId)+'/'+encodeURIComponent(m.id);
+    const im=document.createElement('img');im.className='chat-photo';im.loading='lazy';im.alt='Telegram photo';im.src=url;im.title='Click to view full photo';
+    im.onclick=()=>openWaPhotoViewer(url,m.text);
+    im.onerror=()=>{im.remove();if(!el.querySelector('[data-tg-fb]')&&(!m.text||m.text==='🖼️ Photo')){const fb=document.createElement('div');fb.dataset.tgFb='1';fb.textContent='🖼️ Photo';el.appendChild(fb);}};
+    el.appendChild(im);
+  }
+  if(m.text&&!(m.hasPhoto&&m.text==='🖼️ Photo')){const bd=document.createElement('div');bd.textContent=m.text;el.appendChild(bd);}
+  if(m.at){const tm=document.createElement('div');tm.className='message-time';tm.textContent=new Date(m.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});el.appendChild(tm);}
+  box.appendChild(el);
+}
+async function tgOpenChat(id,scroll){
+  try{
+    const d=await tgApi('/telegram/chat/'+encodeURIComponent(id));
+    tgSelectedChatId=id;renderTgChats();
+    const t=tgGetType(d.chat),px=t==='channel'?'📢 Channel: ':t==='group'?'👥 Group: ':'👤 Personal: ';
+    document.getElementById('tgActiveHeader').textContent=px+(d.chat.title||id)+(d.chat.username?' (@'+d.chat.username+')':'');
+    const box=document.getElementById('tgChatMessages');box.replaceChildren();
+    const msgs=d.chat.messages||[];
+    if(!msgs.length){const p=document.createElement('p');p.className='note';p.textContent='Is chat me abhi koi message nahi hai.';box.appendChild(p);}
+    else{msgs.forEach(tgAppendBubble);}
+    document.getElementById('tgReplyInp').disabled=false;
+    document.getElementById('tgSendBtn').disabled=false;
+    document.getElementById('tgAttachPhotoBtn').disabled=false;
+    if(scroll)box.scrollTop=box.scrollHeight;
+  }catch(e){alert(e.message);}
+}
+async function tgSendMessage(){
+  const inp=document.getElementById('tgReplyInp'),txt=inp.value.trim();
+  if(!tgSelectedChatId||!txt)return;
+  try{await tgApi('/telegram/send',{chatId:tgSelectedChatId,text:txt});inp.value='';await tgOpenChat(tgSelectedChatId,true);}catch(e){alert(e.message);}
+}
+function triggerTgPhotoPick(){if(!tgSelectedChatId){alert('Pehle Telegram chat select karein');return;}document.getElementById('tgPhotoFileInp').click();}
+document.getElementById('tgPhotoFileInp').addEventListener('change',async function(e){
+  const f=e.target.files&&e.target.files[0];e.target.value='';if(!f||!tgSelectedChatId)return;
+  const btn=document.getElementById('tgAttachPhotoBtn'),cap=document.getElementById('tgReplyInp');btn.disabled=true;
+  try{
+    const imageDataUrl=await readFileAsCompressedDataUrl(f);
+    await tgApi('/telegram/send-photo',{chatId:tgSelectedChatId,imageDataUrl,caption:cap.value.trim()});
+    cap.value='';await tgOpenChat(tgSelectedChatId,true);
+  }catch(err){alert(err.message||'Telegram photo send failed');}
+  finally{btn.disabled=false;}
+});
 </script>
 </body></html>`;
 
@@ -1633,6 +2045,160 @@ app.post('/api/support/message',requireWebLogin,async(req,res)=>{
   }catch(e){
     console.error('[AAIRA SUPPORT] Message submit failed:',e.message);
     res.status(500).json({error:'Support message send nahi hua. Thodi der baad try karein.'});
+  }
+});
+
+// Unified Telegram Bot User Panel Proxy (/api/tg/* -> Railway tg-bot)
+const TG_BOT_USER_BASE = String(
+  process.env.TG_BOT_URL ||
+  (process.env.RAILWAY_SERVICE_TG_BOT_URL ? 'https://' + process.env.RAILWAY_SERVICE_TG_BOT_URL : 'https://tg-bot-production-6a0d1da5.up.railway.app')
+).replace(/\/+$/, '');
+const tgUserCookies = new Map();
+
+async function getTgUserCookie(owner) {
+  owner = canonicalPhone(owner);
+  if (tgUserCookies.has(owner)) return tgUserCookies.get(owner);
+  try {
+    await initUserDb(owner);
+    const udb = getUserDb(owner);
+    const r = await udb.execute({
+      sql: "SELECT data FROM sessions WHERE session_id = ? AND key = 'tg_web_cookie'",
+      args: ['account_' + owner]
+    });
+    const cookie = String(r.rows[0]?.data || '').trim();
+    if (cookie) tgUserCookies.set(owner, cookie);
+    return cookie;
+  } catch {
+    return '';
+  }
+}
+
+async function setTgUserCookie(owner, cookie) {
+  owner = canonicalPhone(owner);
+  if (!owner || !cookie) return;
+  tgUserCookies.set(owner, cookie);
+  try {
+    await initUserDb(owner);
+    const udb = getUserDb(owner);
+    await udb.execute({
+      sql: `INSERT INTO sessions (session_id, key, data) VALUES (?, 'tg_web_cookie', ?)
+            ON CONFLICT(session_id, key) DO UPDATE SET data = excluded.data`,
+      args: ['account_' + owner, cookie]
+    });
+  } catch {}
+}
+
+async function clearTgUserCookie(owner) {
+  owner = canonicalPhone(owner);
+  tgUserCookies.delete(owner);
+  try {
+    const udb = getUserDb(owner);
+    await udb.execute({
+      sql: "DELETE FROM sessions WHERE session_id = ? AND key = 'tg_web_cookie'",
+      args: ['account_' + owner]
+    });
+  } catch {}
+}
+
+async function proxyTgJson(req, res, tgPath, method = 'GET') {
+  try {
+    const owner = canonicalPhone(getWebSession(req).phone);
+    const cookie = await getTgUserCookie(owner);
+    const headers = {};
+    if (cookie) headers.cookie = cookie;
+    if (method === 'POST') headers['Content-Type'] = 'application/json';
+    const r = await fetch(TG_BOT_USER_BASE + tgPath, {
+      method,
+      headers,
+      body: method === 'POST' ? JSON.stringify(req.body || {}) : undefined,
+      signal: AbortSignal.timeout(25000)
+    });
+    const setCookie = typeof r.headers.getSetCookie === 'function'
+      ? r.headers.getSetCookie().join('; ')
+      : (r.headers.get('set-cookie') || '');
+    const m = /aaira_session=([^;]+)/.exec(setCookie);
+    if (m && m[1]) {
+      await setTgUserCookie(owner, 'aaira_session=' + m[1]);
+    }
+    if (r.status === 401 && tgPath !== '/api/login' && tgPath !== '/api/register') {
+      await clearTgUserCookie(owner);
+    }
+    if (tgPath === '/api/logout' && r.ok) {
+      await clearTgUserCookie(owner);
+    }
+    const d = await r.json().catch(() => ({}));
+    res.status(r.status).json(d);
+  } catch (e) {
+    console.error('[TG USER PROXY]', tgPath, e.message);
+    res.status(502).json({ error: e.message || 'Telegram service unreachable' });
+  }
+}
+
+app.post('/api/tg/login', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/login', 'POST'));
+app.post('/api/tg/register', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/register', 'POST'));
+app.post('/api/tg/logout', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/logout', 'POST'));
+app.get('/api/tg/me', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/me', 'GET'));
+app.post('/api/tg/settings/display-name', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/settings/display-name', 'POST'));
+app.post('/api/tg/telegram/send-code', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/send-code', 'POST'));
+app.post('/api/tg/telegram/resend-code', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/resend-code', 'POST'));
+app.post('/api/tg/telegram/verify-code', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/verify-code', 'POST'));
+app.post('/api/tg/telegram/verify-password', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/verify-password', 'POST'));
+app.post('/api/tg/telegram/reconnect', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/reconnect', 'POST'));
+app.post('/api/tg/telegram/disconnect', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/disconnect', 'POST'));
+app.post('/api/tg/telegram/bot-toggle', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/bot-toggle', 'POST'));
+app.post('/api/tg/telegram/auto-reply', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/auto-reply', 'POST'));
+app.get('/api/tg/telegram/chats', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/chats' + (req.query.sync === '1' ? '?sync=1' : ''), 'GET'));
+app.post('/api/tg/telegram/resync', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/resync', 'POST'));
+app.get('/api/tg/telegram/chat/:id', requireWebLogin, (req, res) => proxyTgJson(req, res, `/api/telegram/chat/${encodeURIComponent(req.params.id)}`, 'GET'));
+app.post('/api/tg/telegram/send', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/send', 'POST'));
+app.post('/api/tg/telegram/send-photo', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/send-photo', 'POST'));
+
+app.get('/api/tg/telegram/media/:chatId/:msgId', requireWebLogin, async (req, res) => {
+  try {
+    const owner = canonicalPhone(getWebSession(req).phone);
+    const cookie = await getTgUserCookie(owner);
+    if (!cookie) return res.status(401).end();
+    const tgPath = `/api/telegram/media/${encodeURIComponent(req.params.chatId)}/${encodeURIComponent(req.params.msgId)}`;
+    const r = await fetch(TG_BOT_USER_BASE + tgPath, {
+      headers: { cookie },
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!r.ok) return res.status(r.status).end();
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(buf);
+  } catch (e) {
+    res.status(502).end();
+  }
+});
+
+app.get('/api/tg/telegram/stream', async (req, res) => {
+  const session = getWebSession(req);
+  if (!session) return res.status(401).end('Login required');
+  const cookie = await getTgUserCookie(session.phone);
+  if (!cookie) return res.status(401).end('Telegram account login required');
+  const ac = new AbortController();
+  req.on('close', () => ac.abort());
+  try {
+    const r = await fetch(TG_BOT_USER_BASE + '/api/telegram/stream', {
+      headers: { cookie },
+      signal: ac.signal
+    });
+    if (!r.ok || !r.body) return res.status(r.status || 502).end();
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    const reader = r.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) res.write(Buffer.from(value));
+    }
+    res.end();
+  } catch (_) {
+    try { res.end(); } catch {}
   }
 });
 
