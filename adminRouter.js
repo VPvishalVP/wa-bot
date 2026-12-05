@@ -65,7 +65,7 @@ async function isBlocked(phone) {
   return res.rows.length > 0;
 }
 
-const page = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>AAIRA Admin</title><style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(rgba(0,0,0,.38),rgba(0,0,0,.52)),url('/anime-bg.jpg') center center/cover fixed,radial-gradient(ellipse at top,#3b3b3b 0,#090909 48%,#000 100%);color:#f5f5f5;font:15px 'Trebuchet MS', 'Segoe UI', Arial;padding:16px}main{max-width:1050px;margin:auto}h1{letter-spacing:3px;font-weight:900;text-transform:uppercase;background:linear-gradient(110deg,#ffffff 0%,#d8d8d8 38%,#8e8e8e 68%,#ffffff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 18px #ffffff44}h3{margin-top:0;font-weight:800;letter-spacing:.7px;text-shadow:0 0 10px #ffffff22;color:#f1f1f1} .card{background:linear-gradient(145deg,rgba(8,8,8,.68),rgba(22,22,22,.60));border:1px solid #555555;border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 8px 28px #0009,0 0 14px #a0000022}.card:hover{border-color:#c8c8c8}input,select,button{padding:12px;border-radius:10px;border:1px solid #555555;background:#0c0c0c;color:white;margin:4px;max-width:100%}input:focus,select:focus{outline:2px solid #eeeeee}button{cursor:pointer;font-weight:700;background:linear-gradient(135deg,#3d3d3d,#080808);transition:transform .15s,border-color .15s}button:hover{transform:translateY(-1px);border-color:#f2f2f2;background:linear-gradient(135deg,#777777,#202020)}button.danger{background:linear-gradient(135deg,#414141,#101010)}button.good{background:linear-gradient(135deg,#555555,#111111)}.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.tools input{flex:1;min-width:180px}.scroll{overflow:auto;border-radius:10px}table{width:100%;border-collapse:collapse;min-width:500px}td,th{text-align:left;padding:12px;border-bottom:1px solid #393939;overflow-wrap:anywhere}th{color:#d9d9d9;background:rgba(12,12,12,.72)}tbody tr:hover{background:#292929}.muted{color:#bdbdbd}.pill{display:inline-block;padding:5px 9px;border-radius:99px;font-size:12px;font-weight:bold}.active{background:#3a3a3a;color:#f0f0f0}.blocked{background:#641b1b;color:#f4f4f4}.statline{font-size:17px;line-height:1.8;color:#f0f0f0}.small{font-size:12px;color:#b7b7b7}@media(max-width:600px){body{padding:10px}h1{font-size:24px}.card{padding:13px}button,input,select{padding:10px}.tools{display:grid;grid-template-columns:1fr}.tools input,.tools select{width:100%;margin:2px}.scroll{overflow:visible}table{min-width:0;width:100%}thead{display:none}tbody tr{display:block;border:1px solid #555555;border-radius:12px;margin:10px 0;padding:8px;background:rgba(12,12,12,.62)}tbody td{display:block;padding:7px;border:0;overflow-wrap:anywhere}tbody td:nth-child(1){font-weight:700;font-size:16px;color:#fff}tbody td:nth-child(1):before{content:'PHONE: ';color:#ff5b5b}tbody td:nth-child(2):before{content:'WHATSAPP: ';color:#ff5b5b}tbody td:nth-child(3):before{content:'ACCESS: ';color:#ff5b5b}tbody td:nth-child(4):before{content:'ACTIONS: ';display:block;color:#ff5b5b;font-weight:700;margin-bottom:5px}tbody td:nth-child(4) button{display:block;width:100%;margin:5px 0;white-space:normal}}</style></head><body><main><h1>✦ AAIRA ADMIN</h1><section class="card" id="login"><h3>Owner Admin Login</h3><form id="loginForm" action="/admin/login" method="POST" autocomplete="on" onsubmit="adminLogin(event)"><input id="phone" name="phone" inputmode="numeric" autocomplete="username" placeholder="Owner mobile number" required><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Admin password" required><button id="loginBtn" type="submit">LOGIN</button></form><p id="msg" role="status" aria-live="polite" style="color:#fca5a5;white-space:pre-wrap"></p></section><div id="panel" style="display:none"><section class="card"><h3>Overview</h3><p id="stats">Loading...</p><button onclick="load()">↻ Refresh</button><button class="danger" onclick="adminLogout()">LOGOUT</button></section><section class="card"><h3>Registered users</h3><div class="tools"><input id="userSearch" placeholder="Search mobile number..." oninput="renderUsers()"><select id="userFilter" onchange="renderUsers()"><option value="all">All users</option><option value="active">Active only</option><option value="blocked">Blocked only</option><option value="pending">Pending authorization</option></select><button onclick="exportUsers()">Export CSV</button></div><p class="small" id="userCount">Showing users</p><div class="scroll"><table><thead><tr><th>Phone</th><th>WhatsApp</th><th>Access</th><th>Actions</th></tr></thead><tbody id="users"></tbody></table></div></section><section class="card"><h3>🎧 Help & Support Tickets</h3><div class="tools"><select id="supportStatusFilter" onchange="adminLoadTickets()"><option value="all">All tickets</option><option value="open">Open</option><option value="in_progress">In Progress</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select><button onclick="adminLoadTickets()">↻ Refresh Tickets</button></div><p id="adminSupportCount" class="small">Tickets load...</p><div id="adminSupportTickets"></div><div id="adminSupportThread" style="display:none;border:1px solid #555;border-radius:12px;padding:12px;margin-top:12px"><h3 id="adminSupportThreadTitle"></h3><div id="adminSupportMessages" style="max-height:340px;overflow:auto;white-space:pre-wrap"></div><label>Reply to user</label><textarea id="adminSupportReply" rows="3" maxlength="3000" style="width:100%;background:#080808;color:white;border:1px solid #555;border-radius:10px;padding:12px"></textarea><button class="good" onclick="adminSendSupportReply()">SEND REPLY</button><label>Ticket status</label><select id="adminSupportStatus"><option value="open">Open</option><option value="in_progress">In Progress</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select><button onclick="adminUpdateSupportStatus()">UPDATE STATUS</button></div></section></div></main><script>
+const page = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>AAIRA Admin</title><style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(rgba(0,0,0,.38),rgba(0,0,0,.52)),url('/anime-bg.jpg') center center/cover fixed,radial-gradient(ellipse at top,#3b3b3b 0,#090909 48%,#000 100%);color:#f5f5f5;font:15px 'Trebuchet MS', 'Segoe UI', Arial;padding:16px}main{max-width:1050px;margin:auto}h1{letter-spacing:3px;font-weight:900;text-transform:uppercase;background:linear-gradient(110deg,#ffffff 0%,#d8d8d8 38%,#8e8e8e 68%,#ffffff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 18px #ffffff44}h3{margin-top:0;font-weight:800;letter-spacing:.7px;text-shadow:0 0 10px #ffffff22;color:#f1f1f1} .card{background:linear-gradient(145deg,rgba(8,8,8,.68),rgba(22,22,22,.60));border:1px solid #555555;border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 8px 28px #0009,0 0 14px #a0000022}.card:hover{border-color:#c8c8c8}input,select,button{padding:12px;border-radius:10px;border:1px solid #555555;background:#0c0c0c;color:white;margin:4px;max-width:100%}input:focus,select:focus{outline:2px solid #eeeeee}button{cursor:pointer;font-weight:700;background:linear-gradient(135deg,#3d3d3d,#080808);transition:transform .15s,border-color .15s}button:hover{transform:translateY(-1px);border-color:#f2f2f2;background:linear-gradient(135deg,#777777,#202020)}button.danger{background:linear-gradient(135deg,#414141,#101010)}button.good{background:linear-gradient(135deg,#555555,#111111)}.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.tools input{flex:1;min-width:180px}.scroll{overflow:auto;border-radius:10px}table{width:100%;border-collapse:collapse;min-width:500px}td,th{text-align:left;padding:12px;border-bottom:1px solid #393939;overflow-wrap:anywhere}th{color:#d9d9d9;background:rgba(12,12,12,.72)}tbody tr:hover{background:#292929}.muted{color:#bdbdbd}.pill{display:inline-block;padding:5px 9px;border-radius:99px;font-size:12px;font-weight:bold}.active{background:#3a3a3a;color:#f0f0f0}.blocked{background:#641b1b;color:#f4f4f4}.statline{font-size:17px;line-height:1.8;color:#f0f0f0}.small{font-size:12px;color:#b7b7b7}.bot-switch{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.bot-tab{flex:1;min-width:150px;padding:13px 16px;font-size:15px;border:1px solid #555}.bot-tab.active-bot{background:linear-gradient(135deg,#065f46,#022c22);border-color:#10b981;color:#6ee7b7;box-shadow:0 0 14px rgba(16,185,129,0.28)}@media(max-width:600px){body{padding:10px}h1{font-size:24px}.card{padding:13px}button,input,select{padding:10px}.tools{display:grid;grid-template-columns:1fr}.tools input,.tools select{width:100%;margin:2px}.scroll{overflow:visible}table{min-width:0;width:100%}thead{display:none}tbody tr{display:block;border:1px solid #555555;border-radius:12px;margin:10px 0;padding:8px;background:rgba(12,12,12,.62)}tbody td{display:block;padding:7px;border:0;overflow-wrap:anywhere}tbody td:nth-child(1){font-weight:700;font-size:16px;color:#fff}tbody td:nth-child(1):before{content:'PHONE: ';color:#ff5b5b}tbody td:nth-child(2):before{content:'WHATSAPP: ';color:#ff5b5b}tbody td:nth-child(3):before{content:'ACCESS: ';color:#ff5b5b}tbody td:nth-child(4):before{content:'ACTIONS: ';display:block;color:#ff5b5b;font-weight:700;margin-bottom:5px}tbody td:nth-child(4) button{display:block;width:100%;margin:5px 0;white-space:normal}}</style></head><body><main><h1>✦ AAIRA ADMIN</h1><section class="card" id="login"><h3>Owner Admin Login</h3><form id="loginForm" action="/admin/login" method="POST" autocomplete="on" onsubmit="adminLogin(event)"><input id="phone" name="phone" inputmode="numeric" autocomplete="username" placeholder="Owner mobile number" required><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Admin password" required><button id="loginBtn" type="submit">LOGIN</button></form><p id="msg" role="status" aria-live="polite" style="color:#fca5a5;white-space:pre-wrap"></p></section><div id="panel" style="display:none"><section class="card" style="padding:12px 16px"><div class="bot-switch"><button type="button" id="tabWaBot" class="bot-tab active-bot" onclick="switchAdminBot('wa')">💬 WHATSAPP BOT</button><button type="button" id="tabTgBot" class="bot-tab" onclick="switchAdminBot('tg')">✈️ TELEGRAM BOT</button><button type="button" class="danger" onclick="adminLogout()">🚪 LOGOUT</button></div></section><div id="waAdminView"><section class="card"><h3>WhatsApp Bot Overview</h3><p id="stats">Loading...</p><button onclick="load()">↻ Refresh</button><button class="good" onclick="master('on')">ALL BOT ON</button><button class="danger" onclick="master('off')">ALL BOT OFF</button><button class="good" onclick="masterAutoReply('on')">ALL AUTO-REPLY ON</button><button class="danger" onclick="masterAutoReply('off')">ALL AUTO-REPLY OFF</button></section><section class="card"><h3>WhatsApp Registered users</h3><div class="tools"><input id="userSearch" placeholder="Search mobile number..." oninput="renderUsers()"><select id="userFilter" onchange="renderUsers()"><option value="all">All users</option><option value="active">Active only</option><option value="blocked">Blocked only</option><option value="pending">Pending authorization</option></select><button onclick="exportUsers()">Export CSV</button></div><p class="small" id="userCount">Showing users</p><div class="scroll"><table><thead><tr><th>Phone</th><th>WhatsApp</th><th>Access</th><th>Actions</th></tr></thead><tbody id="users"></tbody></table></div></section><section class="card"><h3>🎧 WhatsApp Support Tickets</h3><div class="tools"><select id="supportStatusFilter" onchange="adminLoadTickets()"><option value="all">All tickets</option><option value="open">Open</option><option value="in_progress">In Progress</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select><button onclick="adminLoadTickets()">↻ Refresh Tickets</button></div><p id="adminSupportCount" class="small">Tickets load...</p><div id="adminSupportTickets"></div><div id="adminSupportThread" style="display:none;border:1px solid #555;border-radius:12px;padding:12px;margin-top:12px"><h3 id="adminSupportThreadTitle"></h3><div id="adminSupportMessages" style="max-height:340px;overflow:auto;white-space:pre-wrap"></div><label>Reply to user</label><textarea id="adminSupportReply" rows="3" maxlength="3000" style="width:100%;background:#080808;color:white;border:1px solid #555;border-radius:10px;padding:12px"></textarea><button class="good" onclick="adminSendSupportReply()">SEND REPLY</button><label>Ticket status</label><select id="adminSupportStatus"><option value="open">Open</option><option value="in_progress">In Progress</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select><button onclick="adminUpdateSupportStatus()">UPDATE STATUS</button></div></section></div><div id="tgAdminView" style="display:none"><section class="card"><h3>Telegram Bot Overview</h3><p id="tgStats">Loading...</p><p id="tgHealthLine" class="small">Checking Telegram service...</p><button onclick="tgLoad()">↻ Refresh</button><button class="good" onclick="tgMasterToggle('botActive',true)">ALL BOT ON</button><button class="danger" onclick="tgMasterToggle('botActive',false)">ALL BOT OFF</button><button class="good" onclick="tgMasterToggle('autoReply',true)">ALL AUTO-REPLY ON</button><button class="danger" onclick="tgMasterToggle('autoReply',false)">ALL AUTO-REPLY OFF</button></section><section class="card"><h3>Telegram Registered users</h3><div class="tools"><input id="tgSearch" placeholder="Search name, username, or mobile..." oninput="tgLoadDebounced()"><select id="tgFilter" onchange="tgLoad()"><option value="all">All users</option><option value="connected">Telegram Connected</option><option value="autoreply">Auto-Reply ON</option><option value="blocked">Blocked only</option><option value="pending">Pending authorization</option></select><button onclick="tgExportUsers()">Export CSV</button></div><p class="small" id="tgUserCount">Showing users</p><div class="scroll"><table><thead><tr><th>User / Mobile</th><th>Telegram</th><th>Access</th><th>Actions</th></tr></thead><tbody id="tgUsers"></tbody></table></div></section><section class="card"><h3>🎧 Telegram Support Tickets</h3><div class="tools"><select id="tgSupportStatusFilter" onchange="tgLoadTickets()"><option value="all">All tickets</option><option value="open">Open</option><option value="resolved">Resolved</option></select><button onclick="tgLoadTickets()">↻ Refresh Tickets</button></div><p id="tgAdminSupportCount" class="small">Tickets load...</p><div id="tgAdminSupportTickets"></div><div id="tgAdminSupportThread" style="display:none;border:1px solid #555;border-radius:12px;padding:12px;margin-top:12px"><h3 id="tgAdminSupportThreadTitle"></h3><div id="tgAdminSupportMessages" style="max-height:340px;overflow:auto;white-space:pre-wrap"></div><label>Reply to user</label><textarea id="tgAdminSupportReply" rows="3" maxlength="2000" style="width:100%;background:#080808;color:white;border:1px solid #555;border-radius:10px;padding:12px"></textarea><button class="good" onclick="tgSendSupportReply()">SEND REPLY</button><label>Ticket status</label><select id="tgAdminSupportStatus"><option value="open">Open</option><option value="resolved">Resolved</option></select><button onclick="tgUpdateSupportStatus()">UPDATE STATUS</button></div></section></div></div></main><script>
 let cachedUsers=[];
 async function api(path,body){const r=await fetch('/admin/api/'+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});let d;try{d=await r.json()}catch(_){throw Error('Server ne valid JSON response nahi diya (HTTP '+r.status+').')}if(r.status===401){document.getElementById('panel').style.display='none';document.getElementById('login').style.display='block';document.getElementById('msg').textContent='Admin session expire hua. Dobara login karein.';throw Error('Admin session expire hua. Dobara login karein.')}if(!r.ok)throw Error(d.error||('Request failed (HTTP '+r.status+')'));return d}
 async function adminLogin(event){event.preventDefault();const phoneInput=document.getElementById('phone');const passwordInput=document.getElementById('password');const loginSection=document.getElementById('login');const panelSection=document.getElementById('panel');const message=document.getElementById('msg');const button=document.getElementById('loginBtn');button.disabled=true;button.textContent='PLEASE WAIT...';message.textContent='Connecting to admin server...';try{const r=await fetch('/admin/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:phoneInput.value,password:passwordInput.value})});let d;try{d=await r.json()}catch(_){throw Error('Server response is not valid. Please refresh and try again.')}if(!r.ok)throw Error(d.error||('Login failed (HTTP '+r.status+')'));message.textContent='Login successful. Loading dashboard...';loginSection.style.display='none';panelSection.style.display='block';await load();await adminLoadTickets()}catch(e){message.textContent='Login error: '+(e.message||'Please try again.')}finally{button.disabled=false;button.textContent='LOGIN'}}
@@ -79,7 +79,121 @@ async function blockUser(p,b){const reason=b?(prompt('Block reason (optional):')
 async function reset(p){const pw=prompt('New password (6-64 characters):');if(!pw)return;if(pw.length<6||pw.length>64){alert('Password length 6-64');return}if(!confirm('Reset password for '+p+'?'))return;try{await api('reset',{phone:p,password:pw});alert('Password reset complete');}catch(e){alert(e.message)}}
 async function master(action){const raw=prompt('Kis user ka BOT '+action.toUpperCase()+' karna hai? Mobile number(s) comma se likhein. Sabhi users ke liye ALL likhein.');if(raw===null||!raw.trim())return;const phones=raw.trim().toUpperCase()==='ALL'?[]:raw.split(',').map(p=>p.replace(/\\D/g,'')).filter(Boolean);if(raw.trim().toUpperCase()!=='ALL'&&!phones.length){alert('Valid mobile number enter karein.');return}if(!confirm((raw.trim().toUpperCase()==='ALL'?'ALL USERS':phones.join(', '))+' ka BOT '+action.toUpperCase()+' karein?'))return;try{await api('master',{action,phones});alert('Bot status updated');load()}catch(e){alert(e.message)}}
 async function masterAutoReply(action){const raw=prompt('Kis user ka AUTO REPLY '+action.toUpperCase()+' karna hai? Mobile number(s) comma se likhein. Sabhi users ke liye ALL likhein.');if(raw===null||!raw.trim())return;const phones=raw.trim().toUpperCase()==='ALL'?[]:raw.split(',').map(p=>p.replace(/\\D/g,'')).filter(Boolean);if(raw.trim().toUpperCase()!=='ALL'&&!phones.length){alert('Valid mobile number enter karein.');return}if(!confirm((raw.trim().toUpperCase()==='ALL'?'ALL USERS':phones.join(', '))+' ka AUTO REPLY '+action.toUpperCase()+' karein?'))return;try{await api('masterautoreply',{action,phones});alert('Auto Reply status updated');load()}catch(e){alert(e.message)}}
-let activeAdminSupportTicket=null;async function adminLoadTickets(){const box=document.getElementById('adminSupportTickets'),filter=document.getElementById('supportStatusFilter').value;try{const d=await api('support/tickets');const list=(d.tickets||[]).filter(t=>filter==='all'||t.status===filter);document.getElementById('adminSupportCount').textContent='Showing '+list.length+' of '+(d.tickets||[]).length+' tickets';box.innerHTML=list.map(t=>'<div style="border:1px solid #555;border-radius:12px;padding:12px;margin:8px 0;background:#080808aa"><b>'+adminEsc(t.ticket_ref)+' — '+adminEsc(t.title)+'</b><p class="small">User: '+adminEsc(t.user_phone)+' | Priority: '+adminEsc(t.priority.toUpperCase())+' | Status: '+adminEsc(t.status.toUpperCase())+' | '+new Date(t.created_at).toLocaleString()+'</p><button class="good" onclick="adminOpenSupportTicket('+Number(t.id)+',this.dataset.title,this.dataset.status)" data-title="'+adminEsc(t.title)+'" data-status="'+adminEsc(t.status)+'" style="width:100%">OPEN / REPLY</button><button class="danger" onclick="adminDeleteSupportTicket('+Number(t.id)+')" style="width:100%;margin-top:6px">🗑 DELETE TICKET</button></div>').join('')||'<p class="small">No tickets in this filter.</p>'}catch(e){box.textContent=e.message}}function adminEsc(v){return String(v||'').replace(/[&<>\\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\\\"':'&quot;',\"'\":'&#39;'}[ch]))}async function adminSupportApi(path,body){return api('support/'+path,body)}async function adminOpenSupportTicket(id,title,status){activeAdminSupportTicket=id;document.getElementById('adminSupportThread').style.display='block';document.getElementById('adminSupportThreadTitle').textContent='Ticket '+id+': '+title;document.getElementById('adminSupportStatus').value=String(status||'open').trim();try{const d=await adminSupportApi('messages/'+id);document.getElementById('adminSupportMessages').innerHTML=(d.messages||[]).map(m=>'<div style="border:1px solid #555;border-radius:10px;padding:10px;margin:7px 0"><b>'+adminEsc(m.sender_role==='admin'?'ADMIN':'USER')+'</b><p>'+adminEsc(m.message)+'</p><small>'+new Date(m.created_at).toLocaleString()+'</small></div>').join('')||'No messages'}catch(e){alert(e.message)}}async function adminDeleteSupportTicket(id){if(!confirm('Ticket '+id+' aur uske saare messages permanently delete karein?'))return;try{await api('support/delete',{id});if(activeAdminSupportTicket===id){activeAdminSupportTicket=null;document.getElementById('adminSupportThread').style.display='none';document.getElementById('adminSupportMessages').innerHTML=''}await adminLoadTickets();alert('Ticket deleted.')}catch(e){alert(e.message||'Ticket delete failed')}}async function adminSendSupportReply(){const message=document.getElementById('adminSupportReply').value.trim();if(!activeAdminSupportTicket||!message)return;try{await adminSupportApi('messages/'+activeAdminSupportTicket,{message});document.getElementById('adminSupportReply').value='';await adminOpenSupportTicket(activeAdminSupportTicket,document.getElementById('adminSupportThreadTitle').textContent.split(': ').slice(1).join(': '),document.getElementById('adminSupportStatus').value);await adminLoadTickets()}catch(e){alert(e.message)}}async function adminUpdateSupportStatus(){if(!activeAdminSupportTicket)return;try{await adminSupportApi('status',{id:activeAdminSupportTicket,status:document.getElementById('adminSupportStatus').value});alert('Ticket status updated');await adminLoadTickets()}catch(e){alert(e.message)}}if(document.getElementById('panel').style.display==='block')load();if(document.getElementById('panel').style.display==='block')adminLoadTickets();
+let activeAdminSupportTicket=null;async function adminLoadTickets(){const box=document.getElementById('adminSupportTickets'),filter=document.getElementById('supportStatusFilter').value;try{const d=await api('support/tickets');const list=(d.tickets||[]).filter(t=>filter==='all'||t.status===filter);document.getElementById('adminSupportCount').textContent='Showing '+list.length+' of '+(d.tickets||[]).length+' tickets';box.innerHTML=list.map(t=>'<div style="border:1px solid #555;border-radius:12px;padding:12px;margin:8px 0;background:#080808aa"><b>'+adminEsc(t.ticket_ref)+' — '+adminEsc(t.title)+'</b><p class="small">User: '+adminEsc(t.user_phone)+' | Priority: '+adminEsc(t.priority.toUpperCase())+' | Status: '+adminEsc(t.status.toUpperCase())+' | '+new Date(t.created_at).toLocaleString()+'</p><button class="good" onclick="adminOpenSupportTicket('+Number(t.id)+',this.dataset.title,this.dataset.status)" data-title="'+adminEsc(t.title)+'" data-status="'+adminEsc(t.status)+'" style="width:100%">OPEN / REPLY</button><button class="danger" onclick="adminDeleteSupportTicket('+Number(t.id)+')" style="width:100%;margin-top:6px">🗑 DELETE TICKET</button></div>').join('')||'<p class="small">No tickets in this filter.</p>'}catch(e){box.textContent=e.message}}function adminEsc(v){return String(v||'').replace(/[&<>\\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\\\"':'&quot;',\"'\":'&#39;'}[ch]))}async function adminSupportApi(path,body){return api('support/'+path,body)}async function adminOpenSupportTicket(id,title,status){activeAdminSupportTicket=id;document.getElementById('adminSupportThread').style.display='block';document.getElementById('adminSupportThreadTitle').textContent='Ticket '+id+': '+title;document.getElementById('adminSupportStatus').value=String(status||'open').trim();try{const d=await adminSupportApi('messages/'+id);document.getElementById('adminSupportMessages').innerHTML=(d.messages||[]).map(m=>'<div style="border:1px solid #555;border-radius:10px;padding:10px;margin:7px 0"><b>'+adminEsc(m.sender_role==='admin'?'ADMIN':'USER')+'</b><p>'+adminEsc(m.message)+'</p><small>'+new Date(m.created_at).toLocaleString()+'</small></div>').join('')||'No messages'}catch(e){alert(e.message)}}async function adminDeleteSupportTicket(id){if(!confirm('Ticket '+id+' aur uske saare messages permanently delete karein?'))return;try{await api('support/delete',{id});if(activeAdminSupportTicket===id){activeAdminSupportTicket=null;document.getElementById('adminSupportThread').style.display='none';document.getElementById('adminSupportMessages').innerHTML=''}await adminLoadTickets();alert('Ticket deleted.')}catch(e){alert(e.message||'Ticket delete failed')}}async function adminSendSupportReply(){const message=document.getElementById('adminSupportReply').value.trim();if(!activeAdminSupportTicket||!message)return;try{await adminSupportApi('messages/'+activeAdminSupportTicket,{message});document.getElementById('adminSupportReply').value='';await adminOpenSupportTicket(activeAdminSupportTicket,document.getElementById('adminSupportThreadTitle').textContent.split(': ').slice(1).join(': '),document.getElementById('adminSupportStatus').value);await adminLoadTickets()}catch(e){alert(e.message)}}async function adminUpdateSupportStatus(){if(!activeAdminSupportTicket)return;try{await adminSupportApi('status',{id:activeAdminSupportTicket,status:document.getElementById('adminSupportStatus').value});alert('Ticket status updated');await adminLoadTickets()}catch(e){alert(e.message)}}
+let tgUsersCache=[];let tgTicketsCache=[];let tgActiveTicketId=null;let tgSearchTimer=null;
+function switchAdminBot(target){
+  const isTg=target==='tg';
+  document.getElementById('waAdminView').style.display=isTg?'none':'block';
+  document.getElementById('tgAdminView').style.display=isTg?'block':'none';
+  document.getElementById('tabWaBot').classList.toggle('active-bot',!isTg);
+  document.getElementById('tabTgBot').classList.toggle('active-bot',isTg);
+  if(isTg){tgLoadHealth();tgLoad();tgLoadTickets();}else{load();adminLoadTickets();}
+}
+function tgLoadDebounced(){clearTimeout(tgSearchTimer);tgSearchTimer=setTimeout(tgLoad,250);}
+async function tgLoadHealth(){
+  try{
+    const h=await api('tg/health');
+    document.getElementById('tgHealthLine').textContent='Telegram OTP: '+(h.telegramConfigured?'Ready ✅':'Missing Keys ❌')+' | Groq AI: '+(h.groqConfigured?'Ready ✅':'OFF');
+  }catch(e){document.getElementById('tgHealthLine').textContent='Telegram health error: '+e.message;}
+}
+async function tgLoad(){
+  const stats=document.getElementById('tgStats'),tbody=document.getElementById('tgUsers'),cnt=document.getElementById('tgUserCount');
+  stats.textContent='Telegram users load ho rahe hain...';
+  try{
+    const q=encodeURIComponent(document.getElementById('tgSearch').value||'');
+    const f=encodeURIComponent(document.getElementById('tgFilter').value||'all');
+    const d=await api('tg/users?q='+q+'&filter='+f);
+    tgUsersCache=d.users||[];
+    stats.innerHTML='<div class="statline">Total users: <b>'+Number(d.total||0)+'</b> | Telegram connected: <b>'+Number(d.connectedCount||0)+'</b> | Auto-Reply ON: <b>'+Number(d.autoReplyCount||0)+'</b> | Blocked: <b>'+Number(d.blockedCount||0)+'</b> | Open tickets: <b>'+Number(d.openTickets||0)+'</b></div>';
+    cnt.textContent='Showing '+Number(d.shown||0)+' of '+Number(d.total||0)+' Telegram users';
+    tbody.replaceChildren();
+    if(!tgUsersCache.length){
+      const tr=document.createElement('tr'),td=document.createElement('td');
+      td.colSpan=4;
+      td.textContent=d.total===0?'Abhi Telegram bot par 0 users registered hain.':'No matching Telegram users found.';
+      tr.appendChild(td);tbody.appendChild(tr);return;
+    }
+    tgUsersCache.forEach(function(u){
+      const tr=document.createElement('tr');
+      const td1=document.createElement('td');
+      const t1=document.createElement('div');t1.textContent=(u.phone||'@'+u.username)+' — '+(u.name||u.username);
+      const s1=document.createElement('small');s1.className='muted';s1.textContent='@'+u.username+' · Chats: '+(u.chatCount||0)+' · '+(u.passwordStatus||'Protected');
+      td1.append(t1,s1);
+      const td2=document.createElement('td');
+      const tgP=document.createElement('span');tgP.className='pill '+(u.telegram&&u.telegram.connected?'active':'blocked');tgP.textContent=u.telegram&&u.telegram.connected?'Connected':'Disconnected';
+      td2.appendChild(tgP);
+      if(u.telegram&&(u.telegram.username||u.telegram.phone)){
+        const br=document.createElement('br'),ts=document.createElement('small');ts.className='muted';ts.textContent=u.telegram.username?'@'+u.telegram.username:u.telegram.phone;td2.append(br,ts);
+      }
+      const td3=document.createElement('td');
+      const bP=document.createElement('span');bP.className='pill '+(u.blocked?'blocked':'active');bP.textContent=u.blocked?'BLOCKED':'ACTIVE';
+      const aP=document.createElement('span');aP.className='pill '+(u.approved?'active':'blocked');aP.textContent=u.approved?'AUTHORIZED':'PENDING';
+      td3.append(bP,document.createTextNode(' '),aP);
+      const td4=document.createElement('td');
+      function mkBtn(lbl,cls,fn){const b=document.createElement('button');b.type='button';if(cls)b.className=cls;b.textContent=lbl;b.onclick=fn;return b;}
+      if(!u.approved){
+        td4.append(mkBtn('APPROVE','good',()=>tgToggleUser(u.id,'approved',true)),mkBtn('REJECT','danger',()=>tgForgetUser(u)));
+      }
+      td4.append(
+        mkBtn('BOT '+(u.botActive?'ON':'OFF'),u.botActive?'good':'danger',()=>tgToggleUser(u.id,'botActive',!u.botActive)),
+        mkBtn('AUTO REPLY '+(u.autoReply?'ON':'OFF'),u.autoReply?'good':'danger',()=>tgToggleUser(u.id,'autoReply',!u.autoReply)),
+        mkBtn('GROQ AI '+(u.groqAIEnabled?'ON':'OFF'),u.groqAIEnabled?'good':'danger',()=>tgToggleUser(u.id,'groqAIEnabled',!u.groqAIEnabled)),
+        mkBtn('SAVED MODEL '+(u.savedModelEnabled?'ON':'OFF'),u.savedModelEnabled?'good':'danger',()=>tgToggleUser(u.id,'savedModelEnabled',!u.savedModelEnabled)),
+        mkBtn(u.blocked?'UNBLOCK':'BLOCK',u.blocked?'good':'danger',()=>tgToggleUser(u.id,'blocked',!u.blocked)),
+        mkBtn('RESET PASSWORD','',()=>tgResetPassword(u)),
+        mkBtn('FORGET','danger',()=>tgForgetUser(u))
+      );
+      tr.append(td1,td2,td3,td4);
+      tbody.appendChild(tr);
+    });
+  }catch(e){
+    stats.textContent='Telegram list error: '+e.message;
+    cnt.textContent='Telegram users load nahi hue';
+    tbody.replaceChildren();
+  }
+}
+async function tgToggleUser(userId,field,enabled){try{await api('tg/user/toggle',{userId,field,enabled});await tgLoad();}catch(e){alert(e.message);}}
+async function tgResetPassword(u){const pw=prompt('New password for @'+u.username+' (8-128 chars):');if(!pw)return;if(pw.length<8||pw.length>128){alert('Password length 8-128 characters honi chahiye.');return;}if(!confirm('Reset password for @'+u.username+'?'))return;try{await api('tg/user/reset-password',{userId:u.id,password:pw});alert('Password reset complete.');}catch(e){alert(e.message);}}
+async function tgForgetUser(u){if(!confirm('PERMANENTLY delete Telegram account @'+u.username+'?'))return;if(prompt('Type DELETE to confirm for @'+u.username)!=='DELETE')return;try{await api('tg/user/delete',{userId:u.id});alert('Deleted @'+u.username);await tgLoad();}catch(e){alert(e.message);}}
+async function tgMasterToggle(target,enabled){const lbl=target==='botActive'?'BOT':'AUTO-REPLY';if(!confirm('Set ALL TELEGRAM USERS '+lbl+' '+(enabled?'ON':'OFF')+'?'))return;try{const d=await api('tg/master',{target,enabled});alert(lbl+' updated for '+d.affected+' user(s).');await tgLoad();}catch(e){alert(e.message);}}
+function tgExportUsers(){const rows=[['Name','Username','Phone','Telegram','Status','Bot','AutoReply','Chats'],...tgUsersCache.map(u=>[u.name,u.username,u.phone,u.telegram&&u.telegram.connected?'Connected':'Disconnected',u.blocked?'Blocked':'Active',u.botActive?'ON':'OFF',u.autoReply?'ON':'OFF',u.chatCount||0])];const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\\r\\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='aaira-telegram-users.csv';a.click();URL.revokeObjectURL(a.href);}
+async function tgLoadTickets(){
+  const box=document.getElementById('tgAdminSupportTickets'),f=document.getElementById('tgSupportStatusFilter').value;
+  try{
+    const d=await api('tg/support/tickets');tgTicketsCache=d.tickets||[];
+    const list=tgTicketsCache.filter(t=>f==='all'||t.status===f);
+    document.getElementById('tgAdminSupportCount').textContent='Showing '+list.length+' of '+tgTicketsCache.length+' tickets';
+    box.replaceChildren();
+    if(!list.length){const p=document.createElement('p');p.className='small';p.textContent='No tickets in this filter.';box.appendChild(p);return;}
+    list.forEach(function(t){
+      const card=document.createElement('div');card.style.cssText='border:1px solid #555;border-radius:12px;padding:12px;margin:8px 0;background:#080808aa';
+      const hd=document.createElement('b');hd.textContent=t.ticketRef+' — '+(t.title||'AAIRA Support');
+      const mt=document.createElement('p');mt.className='small';mt.textContent='User: @'+t.username+' ('+(t.phone||'—')+') | Status: '+String(t.status||'open').toUpperCase()+' | '+new Date(t.createdAt).toLocaleString('en-IN');
+      const ob=document.createElement('button');ob.className='good';ob.style.width='100%';ob.textContent='OPEN / REPLY';ob.onclick=()=>tgRenderThread(t);
+      const db=document.createElement('button');db.className='danger';db.style.cssText='width:100%;margin-top:6px';db.textContent='🗑 DELETE TICKET';
+      db.onclick=async()=>{if(!confirm('Delete ticket '+t.ticketRef+'?'))return;try{await api('tg/support/delete',{ticketId:t.id});if(tgActiveTicketId===t.id){tgActiveTicketId=null;document.getElementById('tgAdminSupportThread').style.display='none';}await tgLoadTickets();await tgLoad();}catch(e){alert(e.message);}};
+      card.append(hd,mt,ob,db);box.appendChild(card);
+    });
+    if(tgActiveTicketId){const cur=tgTicketsCache.find(x=>x.id===tgActiveTicketId);if(cur)tgRenderThread(cur);}
+  }catch(e){box.textContent=e.message;}
+}
+function tgRenderThread(t){
+  tgActiveTicketId=t.id;
+  document.getElementById('tgAdminSupportThread').style.display='block';
+  document.getElementById('tgAdminSupportThreadTitle').textContent=t.ticketRef+': @'+t.username+' ('+(t.phone||'—')+')';
+  document.getElementById('tgAdminSupportStatus').value=t.status==='resolved'?'resolved':'open';
+  const box=document.getElementById('tgAdminSupportMessages');box.replaceChildren();
+  (t.messages||[]).forEach(function(m){
+    const dv=document.createElement('div');dv.style.cssText='border:1px solid #555;border-radius:10px;padding:10px;margin:7px 0';
+    const rl=document.createElement('b');rl.textContent=m.senderRole==='admin'?'ADMIN':'USER';
+    const pg=document.createElement('p');pg.textContent=m.message;
+    const tm=document.createElement('small');tm.textContent=new Date(m.createdAt).toLocaleString('en-IN');
+    dv.append(rl,pg,tm);box.appendChild(dv);
+  });
+}
+async function tgSendSupportReply(){const msg=document.getElementById('tgAdminSupportReply').value.trim();if(!tgActiveTicketId||!msg)return;try{await api('tg/support/reply/'+encodeURIComponent(tgActiveTicketId),{message:msg});document.getElementById('tgAdminSupportReply').value='';await tgLoadTickets();}catch(e){alert(e.message);}}
+async function tgUpdateSupportStatus(){if(!tgActiveTicketId)return;try{await api('tg/support/status',{ticketId:tgActiveTicketId,status:document.getElementById('tgAdminSupportStatus').value});alert('Ticket status updated');await tgLoadTickets();await tgLoad();}catch(e){alert(e.message);}}
+if(document.getElementById('panel').style.display==='block')load();if(document.getElementById('panel').style.display==='block')adminLoadTickets();
 </script></body></html>`;
 
 router.get('/admin', async (req, res) => {
@@ -520,6 +634,79 @@ router.post('/admin/api/support/status', requireAdmin, async (req, res) => {
     res.status(500).json({ error: 'Ticket status update failed' });
   }
 });
+
+// Unified Telegram Bot admin proxy routes (reuses Railway tg-bot service cleanly server-side)
+const TG_BOT_BASE = String(
+  process.env.TG_BOT_URL ||
+  (process.env.RAILWAY_SERVICE_TG_BOT_URL ? 'https://' + process.env.RAILWAY_SERVICE_TG_BOT_URL : 'https://tg-bot-production-6a0d1da5.up.railway.app')
+).replace(/\/+$/, '');
+let tgAdminCookie = '';
+
+async function refreshTgAdminCookie() {
+  const password = process.env.TG_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || '';
+  if (!password) throw new Error('Telegram admin password env not configured.');
+  const r = await fetch(TG_BOT_BASE + '/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+    signal: AbortSignal.timeout(12000)
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Telegram admin login failed');
+  const setCookie = typeof r.headers.getSetCookie === 'function'
+    ? r.headers.getSetCookie().join('; ')
+    : (r.headers.get('set-cookie') || '');
+  const m = /aaira_admin=[^;]+/.exec(setCookie);
+  if (!m) throw new Error('Telegram admin cookie missing');
+  tgAdminCookie = m[0];
+  return tgAdminCookie;
+}
+
+async function tgProxyRequest(tgPath, method = 'GET', bodyObj = undefined) {
+  if (!tgAdminCookie) await refreshTgAdminCookie();
+  const doFetch = () => fetch(TG_BOT_BASE + tgPath, {
+    method,
+    headers: {
+      cookie: tgAdminCookie,
+      ...(bodyObj !== undefined ? { 'Content-Type': 'application/json' } : {})
+    },
+    body: bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined,
+    signal: AbortSignal.timeout(15000)
+  });
+  let r = await doFetch();
+  if (r.status === 401) {
+    tgAdminCookie = '';
+    await refreshTgAdminCookie();
+    r = await doFetch();
+  }
+  const d = await r.json().catch(() => ({}));
+  return { status: r.status, data: d };
+}
+
+async function handleTgProxy(req, res, tgPath, method = 'GET') {
+  try {
+    const out = await tgProxyRequest(tgPath, method, method === 'POST' ? (req.body || {}) : undefined);
+    res.status(out.status).json(out.data);
+  } catch (e) {
+    console.error('[ADMIN TG PROXY]', tgPath, e.message);
+    res.status(502).json({ error: e.message || 'Telegram bot admin unreachable' });
+  }
+}
+
+router.get('/admin/api/tg/health', requireAdmin, (req, res) => handleTgProxy(req, res, '/api/health', 'GET'));
+router.get('/admin/api/tg/users', requireAdmin, (req, res) => {
+  const q = encodeURIComponent(String(req.query.q || ''));
+  const f = encodeURIComponent(String(req.query.filter || 'all'));
+  return handleTgProxy(req, res, `/api/admin/users?q=${q}&filter=${f}`, 'GET');
+});
+router.post('/admin/api/tg/user/toggle', requireAdmin, (req, res) => handleTgProxy(req, res, '/api/admin/user/toggle', 'POST'));
+router.post('/admin/api/tg/user/reset-password', requireAdmin, (req, res) => handleTgProxy(req, res, '/api/admin/user/reset-password', 'POST'));
+router.post('/admin/api/tg/user/delete', requireAdmin, (req, res) => handleTgProxy(req, res, '/api/admin/user/delete', 'POST'));
+router.post('/admin/api/tg/master', requireAdmin, (req, res) => handleTgProxy(req, res, '/api/admin/master', 'POST'));
+router.get('/admin/api/tg/support/tickets', requireAdmin, (req, res) => handleTgProxy(req, res, '/api/admin/support/tickets', 'GET'));
+router.post('/admin/api/tg/support/reply/:id', requireAdmin, (req, res) => handleTgProxy(req, res, `/api/admin/support/reply/${encodeURIComponent(req.params.id)}`, 'POST'));
+router.post('/admin/api/tg/support/status', requireAdmin, (req, res) => handleTgProxy(req, res, '/api/admin/support/status', 'POST'));
+router.post('/admin/api/tg/support/delete', requireAdmin, (req, res) => handleTgProxy(req, res, '/api/admin/support/delete', 'POST'));
 
 router.isBlocked = isBlocked;
 module.exports = router;
