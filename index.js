@@ -343,6 +343,10 @@ header{text-align:center;padding:25px 10px}
 .bot-switch-bar{display:flex;gap:10px;max-width:460px;margin:14px auto 8px}
 .bot-switch-btn{flex:1;padding:12px 14px;font-size:14px;border:1px solid #555;border-radius:12px;background:rgba(10,10,12,.72);color:#ddd}
 .bot-switch-btn.active-platform{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7;box-shadow:0 0 14px rgba(16,185,129,0.25)}
+.dual-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dual-card{border:1px solid #555;border-radius:14px;padding:14px;background:rgba(10,10,12,0.72);display:flex;flex-direction:column;gap:8px;transition:.2s}
+.dual-card.active-platform-card{border-color:#10b981;box-shadow:0 0 16px rgba(16,185,129,0.22);background:rgba(6,46,32,0.42)}
+@media(max-width:600px){.dual-grid{grid-template-columns:1fr}}
 .tg-folder-btn{flex:1;padding:7px 9px;font-size:12px;margin:0}
 .tg-folder-btn.active-folder{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7}
 .pw-wrap{display:flex;gap:8px;align-items:center;margin:8px 0 12px}
@@ -378,8 +382,8 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
 </style>
 </head>
 <body>
-<section id="welcomeGate" style="position:fixed;inset:0;z-index:100;background:linear-gradient(rgba(0,0,0,.48),rgba(0,0,0,.68)),url('/anime-bg.jpg') center center / cover no-repeat;display:flex;align-items:center;justify-content:center;padding:18px"><div class="panel" style="width:min(440px,100%);margin:0;text-align:center"><div class="logo" style="font-size:30px;letter-spacing:3px">VIHUHUHU KA</div><h2 style="font-size:25px;margin:12px 0;text-shadow:0 0 14px #ddd">✦ AAIRA BOT ✦</h2><p class="note" style="font-size:14px">WELCOME TO AAIRA WHATSAPP BOT</p><a id="welcomeStartButton" href="#authGate" role="button" style="display:block;background:rgba(8,8,8,.58);color:#fff;border:1px solid #aaa;border-radius:10px;padding:12px 16px;margin:18px 4px 4px;cursor:pointer;font-weight:bold;text-decoration:none;font-size:16px;width:100%">✨ START / REGISTER</a></div></section>
-<section id="authGate" style="position:fixed;inset:0;z-index:99;background:linear-gradient(rgba(0,0,0,.48),rgba(0,0,0,.62)),url('/anime-bg.jpg') center center / cover no-repeat;display:none;align-items:center;justify-content:center;padding:18px"><div class="panel" style="width:min(440px,100%);margin:0"><h2>🔐 AAIRA ACCOUNT</h2><p class="note">Mobile number aur password se login karein ya account banayein.</p><label>Mobile number (10 digit ya country code ke saath)</label><input id="authPhone" inputmode="numeric" placeholder="0123456789 ya 910123456789"><label>Password (minimum 6 characters)</label><div class="pw-wrap"><input id="authPassword" type="password" minlength="6" maxlength="64" placeholder="Password"><button type="button" class="eye-btn" onclick="togglePwEye('authPassword',this)" aria-label="Show or hide password">👁</button></div><div class="row"><button type="button" id="loginButton" onclick="window.authAction('login')">LOGIN</button><button type="button" id="registerButton" onclick="window.authAction('register')">REGISTER</button></div><button onclick="forgotAccount()" style="width:100%">FORGOT PASSWORD? DELETE ACCOUNT DATA</button><p id="authMessage" class="note"></p></div></section>
+<section id="welcomeGate" style="position:fixed;inset:0;z-index:100;background:linear-gradient(rgba(0,0,0,.48),rgba(0,0,0,.68)),url('/anime-bg.jpg') center center / cover no-repeat;display:flex;align-items:center;justify-content:center;padding:18px"><div class="panel" style="width:min(440px,100%);margin:0;text-align:center"><div class="logo" style="font-size:30px;letter-spacing:3px">VIHUHUHU KA</div><h2 style="font-size:25px;margin:12px 0;text-shadow:0 0 14px #ddd">✦ AAIRA BOT ✦</h2><p class="note" style="font-size:14px">WELCOME TO AAIRA WHATSAPP &amp; TELEGRAM BOT</p><a id="welcomeStartButton" href="#authGate" role="button" style="display:block;background:rgba(8,8,8,.58);color:#fff;border:1px solid #aaa;border-radius:10px;padding:12px 16px;margin:18px 4px 4px;cursor:pointer;font-weight:bold;text-decoration:none;font-size:16px;width:100%">✨ START / REGISTER</a></div></section>
+<section id="authGate" style="position:fixed;inset:0;z-index:99;background:linear-gradient(rgba(0,0,0,.48),rgba(0,0,0,.62)),url('/anime-bg.jpg') center center / cover no-repeat;display:none;align-items:center;justify-content:center;padding:18px"><div class="panel" style="width:min(440px,100%);margin:0"><h2>🔐 AAIRA ACCOUNT</h2><p class="note">Mobile number aur password se login/register karein — ek hi account me WhatsApp aur Telegram dono milenge.</p><label>Mobile number (10 digit ya country code ke saath)</label><input id="authPhone" inputmode="numeric" placeholder="0123456789 ya 910123456789"><label>Password (minimum 6 characters)</label><div class="pw-wrap"><input id="authPassword" type="password" minlength="6" maxlength="64" placeholder="Password"><button type="button" class="eye-btn" onclick="togglePwEye('authPassword',this)" aria-label="Show or hide password">👁</button></div><div class="row"><button type="button" id="loginButton" onclick="window.authAction('login')">LOGIN</button><button type="button" id="registerButton" onclick="window.authAction('register')">REGISTER</button></div><button onclick="forgotAccount()" style="width:100%">FORGOT PASSWORD? DELETE ACCOUNT DATA</button><p id="authMessage" class="note"></p></div></section>
 <div class="wrap">
 <header id="mainHeader">
   <div class="logo">AAIRA ✦</div>
@@ -394,6 +398,21 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
   </div>
   <button type="button" onclick="userLogout()" style="max-width:140px;margin:6px auto;font-size:12px;background:rgba(40,10,10,0.6);border-color:#7f1d1d;color:#fca5a5">🚪 LOGOUT</button>
 </header>
+<section class="panel" id="dualBotHome" style="padding:16px">
+  <div class="status" style="margin-bottom:10px"><h2 style="margin:0">⚡ AAPKE 2 BOT OPTIONS</h2><span id="loggedAccountLine" class="note" style="font-size:12px;color:#6ee7b7">Account loading...</span></div>
+  <div class="dual-grid">
+    <div id="optWaCard" class="dual-card active-platform-card">
+      <div class="status"><b>💬 WHATSAPP</b><span id="optWaStatus" class="pill red" style="padding:4px 10px;font-size:12px">Checking...</span></div>
+      <div id="optWaMeta" class="note">Bot: ... · Auto-Reply: ...</div>
+      <button type="button" onclick="switchUserPlatform('wa')" style="margin:2px 0 0;width:100%">OPEN WHATSAPP PANEL</button>
+    </div>
+    <div id="optTgCard" class="dual-card">
+      <div class="status"><b>✈️ TELEGRAM</b><span id="optTgStatus" class="pill red" style="padding:4px 10px;font-size:12px">Checking...</span></div>
+      <div id="optTgMeta" class="note">Bot: ... · Auto-Reply: ...</div>
+      <button type="button" onclick="switchUserPlatform('tg')" style="margin:2px 0 0;width:100%">OPEN TELEGRAM PANEL</button>
+    </div>
+  </div>
+</section>
 <div id="waMainCards">
 <section class="panel">
   <div class="status"><h2>WHATSAPP CONNECTION</h2><span id="connection" class="pill red">Disconnected ❌</span></div>
@@ -622,7 +641,14 @@ window.authAction=async function authAction(action){
     let d={};try{d=await r.json()}catch(e){d={error:'Server response read nahi hua (HTTP '+r.status+').'}}
     if(!r.ok){msg.textContent=d.error||d.message||'Login request fail hua (HTTP '+r.status+').';return}
     msg.textContent=d.message||'Request successful.';
-    if(action==='login'){
+    let loggedIn=(action==='login');
+    if(action==='register'){
+      msg.textContent='✅ Registration complete! WhatsApp & Telegram dashboard khul raha hai...';
+      const lr=await fetch('/api/auth/login',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({phone,password})});
+      const ld=await lr.json().catch(()=>({}));
+      if(lr.ok){loggedIn=true;}else{msg.textContent=ld.error||d.message||'Registration successful! Ab login karein.';}
+    }
+    if(loggedIn){
       history.replaceState(null,'',location.pathname+location.search);
       const gate=document.getElementById('authGate'),welcome=document.getElementById('welcomeGate'),dashboard=document.querySelector('.wrap');
       if(gate){gate.setAttribute('aria-hidden','true');gate.style.setProperty('display','none','important');gate.style.setProperty('visibility','hidden','important')}
@@ -630,6 +656,7 @@ window.authAction=async function authAction(action){
       if(dashboard){dashboard.style.setProperty('display','block','important');dashboard.style.setProperty('visibility','visible','important')}
       if(typeof refreshStatus==='function')refreshStatus();
       if(typeof loadDisplayName==='function')loadDisplayName();
+      if(typeof tgRefreshSummary==='function')tgRefreshSummary();
     }
   }catch(e){msg.textContent='Network/server error: '+(e?.message||'request failed')+'. Internet check karke retry karein.'}
   finally{if(loginBtn)loginBtn.disabled=false;if(registerBtn)registerBtn.disabled=false}
@@ -671,6 +698,13 @@ async function refreshStatus(){
     const isConn = (d.connection === 'Connected');
     c.textContent = isConn ? 'Connected ✅' : (d.connection === 'Connecting' ? 'Connecting ⏳' : 'Disconnected ❌');
     c.className = 'pill ' + (isConn ? 'green' : 'red');
+
+    const acctEl=document.getElementById('loggedAccountLine');
+    if(acctEl && d.ownerPhone) acctEl.textContent='ID: +' + d.ownerPhone;
+    const optWaSt=document.getElementById('optWaStatus'),optWaMt=document.getElementById('optWaMeta');
+    if(optWaSt){optWaSt.textContent=c.textContent;optWaSt.className='pill '+(isConn?'green':'red');}
+    if(optWaMt){optWaMt.textContent='Bot: '+(d.botActive?'ON ✅':'OFF ❌')+' · Auto-Reply: '+(d.autoReplyEnabled?'ON ✅':'OFF ❌');}
+    if(r.ok && d.success && !window.__tgSummaryLoaded){window.__tgSummaryLoaded=true;if(typeof tgRefreshSummary==='function')tgRefreshSummary();}
 
     const connectPanel=document.getElementById('connectWhatsAppPanel');
     if(connectPanel) connectPanel.style.display = isConn ? 'none' : 'block';
@@ -941,6 +975,7 @@ function stopLiveChatPolling(){
 
 async function openLiveDashboard(){
   document.getElementById('mainHeader').style.display='none';
+  const dh=document.getElementById('dualBotHome');if(dh)dh.style.display='none';
   document.getElementById('waMainCards').style.display='none';
   document.getElementById('tgUserView').style.display='none';
   document.getElementById('liveChatPanel').style.display='block';
@@ -958,6 +993,7 @@ function backToMainDashboard(){
     liveChatSource=null;
   }
   document.getElementById('mainHeader').style.display='';
+  const dh=document.getElementById('dualBotHome');if(dh)dh.style.display='block';
   document.getElementById('liveChatPanel').style.display='none';
   document.getElementById('waMainCards').style.display='block';
   document.getElementById('tgUserView').style.display='none';
@@ -1426,11 +1462,37 @@ function switchUserPlatform(platform){
   const isTg=activePlatform==='tg';
   document.getElementById('userTabWa').classList.toggle('active-platform',!isTg);
   document.getElementById('userTabTg').classList.toggle('active-platform',isTg);
+  const waC=document.getElementById('optWaCard'),tgC=document.getElementById('optTgCard');
+  if(waC)waC.classList.toggle('active-platform-card',!isTg);
+  if(tgC)tgC.classList.toggle('active-platform-card',isTg);
   document.getElementById('waHeaderActions').style.display=isTg?'none':'flex';
   document.getElementById('waMainCards').style.display=isTg?'none':'block';
   document.getElementById('liveChatPanel').style.display='none';
   document.getElementById('tgUserView').style.display=isTg?'block':'none';
+  const dh=document.getElementById('dualBotHome');if(dh)dh.style.display='block';
   if(isTg){tgRefreshStatus();}else{if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}backToMainDashboard();}
+}
+function applyTgSummaryCards(d){
+  const u=(d&&d.user)||{};
+  const connected=!!(u.telegram&&u.telegram.connected);
+  const live=!!(u.telegram&&u.telegram.live);
+  const st=document.getElementById('optTgStatus'),mt=document.getElementById('optTgMeta');
+  if(st){
+    st.textContent=(connected&&live)?'Connected ✅':(connected?'Reconnecting ⏳':'Disconnected ❌');
+    st.className='pill '+((connected&&live)?'green':'red');
+  }
+  if(mt){
+    const handle=u.telegram&&u.telegram.username?('@'+u.telegram.username+' · '):'';
+    mt.textContent=handle+'Bot: '+(d.botActive!==false?'ON ✅':'OFF ❌')+' · Auto-Reply: '+(d.autoReply?'ON ✅':'OFF ❌');
+  }
+}
+async function tgRefreshSummary(){
+  try{
+    const d=await tgApi('/me');
+    applyTgSummaryCards(d);
+  }catch(_){
+    const st=document.getElementById('optTgStatus');if(st)st.textContent='Not Linked';
+  }
 }
 async function tgApi(path,body){
   const r=await fetch('/api/tg'+path,{
@@ -1447,6 +1509,7 @@ async function tgApi(path,body){
 async function tgRefreshStatus(){
   try{
     const d=await tgApi('/me');
+    applyTgSummaryCards(d);
     document.getElementById('tgMainPanel').style.display='block';
     const u=d.user||{};
     document.getElementById('tgDisplayNameInp').value=d.displayName||u.name||u.username||'VIHUHUHU';
@@ -1524,6 +1587,7 @@ async function tgVerify2fa(){
 async function tgDisconnectSession(){if(!confirm('Telegram account disconnect karein?'))return;try{await tgApi('/telegram/disconnect',{});tgSelectedChatId=null;await tgRefreshStatus();}catch(e){alert(e.message);}}
 function openTgLiveDashboard(){
   document.getElementById('mainHeader').style.display='none';
+  const dh=document.getElementById('dualBotHome');if(dh)dh.style.display='none';
   document.getElementById('tgMainCards').style.display='none';
   document.getElementById('tgLivePanel').style.display='block';
   tgLoadChats();
@@ -1532,6 +1596,7 @@ function openTgLiveDashboard(){
 function backToTgDashboard(){
   if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}
   document.getElementById('mainHeader').style.display='';
+  const dh=document.getElementById('dualBotHome');if(dh)dh.style.display='block';
   document.getElementById('tgLivePanel').style.display='none';
   document.getElementById('tgMainCards').style.display='block';
 }
@@ -1669,7 +1734,8 @@ app.post('/api/auth/register',async(req,res)=>{
     const phone=canonicalPhone(rawPhone);
     const result=await aairaAuth.register(phone,password);
     if(result!=='created')return res.status(409).json({error:'Account already exists. Login karein.'});
-    res.json({success:true,message:'Registration successful! Ab aap turant login kar sakte hain.'});
+    ensureTgSsoCookie(phone).catch(()=>{});
+    res.json({success:true,message:'Registration successful! WhatsApp aur Telegram dono options taiyaar hain.'});
   }catch(e){
     console.error('Register error:',e.message);
     res.status(500).json({error:'Account create nahi hua. Try again.'});
@@ -1686,6 +1752,7 @@ app.post('/api/auth/login',async(req,res)=>{
     if(result!=='ok')return res.status(result==='pending'?403:result==='locked'?429:401).json({error:result==='pending'?'Account Pending Authorization hai. Admin approval ka wait karein.':result==='locked'?'5 galat password attempts ke baad account 15 minutes ke liye locked hai.':'Phone number ya password galat hai.'});
     createWebSession(phone,res);
     currentDashboardOwnerPhone=phone;
+    ensureTgSsoCookie(phone).catch(()=>{});
     res.json({success:true,phone,message:'Login successful.'});
   }catch(e){
     console.error('Login error:',e.message);
