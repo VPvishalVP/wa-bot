@@ -1908,15 +1908,18 @@ app.post('/api/live-chat/send',requireWebLogin,async(req,res)=>{
   if(!text||text.length>4000)return res.status(400).json({error:'Message 1-4000 characters ka hona chahiye.'});
   const socket=accountSockets.get(owner);
   if(!socket||accountStatus.get(owner)!=='Connected')return res.status(503).json({error:'WhatsApp disconnected.'});
+  beginWaBotSend(owner);
+  let sent=null;
   try{
-    const sent=await socket.sendMessage(jid,{text});
-    recordWaBotSentId(owner,sent?.key?.id);
+    sent=await socket.sendMessage(jid,{text});
     const item={id:sent?.key?.id||require('crypto').randomUUID(),jid,text,fromMe:true,timestamp:Date.now()};
     publishLiveChat(owner,item);
     res.json({success:true,item});
   }catch(e){
     console.error('[LIVE CHAT] Send failed:',e.message);
     res.status(500).json({error:'Message send failed.'});
+  }finally{
+    await finishWaBotSend(owner,socket,sent?.key?.id);
   }
 });
 
@@ -2009,10 +2012,11 @@ app.post('/api/live-chat/send-photo',requireWebLogin,async(req,res)=>{
   if(!buf.length||buf.length>5*1024*1024)return res.status(400).json({error:'Photo 5 MB se kam hona chahiye.'});
   const socket=accountSockets.get(owner);
   if(!socket||accountStatus.get(owner)!=='Connected')return res.status(503).json({error:'WhatsApp disconnected.'});
+  beginWaBotSend(owner);
+  let sent=null;
   try{
-    const sent=await socket.sendMessage(jid,{image:buf,mimetype:mime,caption:caption||undefined});
+    sent=await socket.sendMessage(jid,{image:buf,mimetype:mime,caption:caption||undefined});
     const msgId=sent?.key?.id||require('crypto').randomUUID();
-    recordWaBotSentId(owner,msgId);
     cacheWaMedia(owner,msgId,mime,buf);
     const item={id:msgId,jid,text:caption||'🖼️ Image',hasPhoto:true,fromMe:true,timestamp:Date.now()};
     publishLiveChat(owner,item);
@@ -2020,6 +2024,8 @@ app.post('/api/live-chat/send-photo',requireWebLogin,async(req,res)=>{
   }catch(e){
     console.error('[LIVE CHAT] Photo send failed:',e.message);
     res.status(500).json({error:'Photo send failed.'});
+  }finally{
+    await finishWaBotSend(owner,socket,sent?.key?.id);
   }
 });
 
@@ -2529,6 +2535,8 @@ const accountLockTimers = new Map();
 const waOwnerPresence = new Map();
 const waOwnerManualActiveAt = new Map();
 const waBotSentMsgIds = new Map();
+const waBotLastSendAt = new Map();
+const waBotPendingSends = new Map();
 const waPresenceTimers = new Map();
 const instanceToken = crypto.randomBytes(24).toString('hex');
 
@@ -2538,6 +2546,25 @@ function recordWaBotSentId(ownerPhone, msgId) {
   if (!set) { set = new Set(); waBotSentMsgIds.set(ownerPhone, set); }
   set.add(String(msgId));
   if (set.size > 500) set.delete(set.values().next().value);
+}
+
+function beginWaBotSend(ownerPhone) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  if (!ownerPhone) return;
+  waBotPendingSends.set(ownerPhone, (waBotPendingSends.get(ownerPhone) || 0) + 1);
+  waBotLastSendAt.set(ownerPhone, Date.now());
+}
+
+async function finishWaBotSend(ownerPhone, socket, msgId) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  if (!ownerPhone) return;
+  if (msgId) recordWaBotSentId(ownerPhone, msgId);
+  waBotLastSendAt.set(ownerPhone, Date.now());
+  const cur = waBotPendingSends.get(ownerPhone) || 0;
+  waBotPendingSends.set(ownerPhone, Math.max(0, cur - 1));
+  if (socket && typeof socket.sendPresenceUpdate === 'function') {
+    await socket.sendPresenceUpdate('unavailable').catch(() => {});
+  }
 }
 
 function isWaOwnerOnline(ownerPhone) {
@@ -2581,6 +2608,8 @@ async function cleanupAccountRuntime(phone){
   waOwnerPresence.delete(phone);
   waOwnerManualActiveAt.delete(phone);
   waBotSentMsgIds.delete(phone);
+  waBotLastSendAt.delete(phone);
+  waBotPendingSends.delete(phone);
   accountStarting.delete(phone);
   clearSessionCache('account_' + phone);
   try{await aairaAuth.releaseWhatsAppSessionLock(phone);}catch(e){console.warn('[ACCOUNT DELETE] Lock release failed:',e.message);}
@@ -2751,6 +2780,11 @@ async function startAccountBot(ownerPhone){
         }
         if(p&&p.lastKnownPresence){
           const isOnline=['available','composing','recording'].includes(p.lastKnownPresence);
+          const recentBotSend=Date.now()-(waBotLastSendAt.get(ownerPhone)||0)<6000;
+          if(p.lastKnownPresence==='available'&&recentBotSend){
+            if(typeof socket.sendPresenceUpdate==='function')socket.sendPresenceUpdate('unavailable').catch(()=>{});
+            return;
+          }
           waOwnerPresence.set(ownerPhone,{online:isOnline,updatedAt:Date.now(),source:p.lastKnownPresence});
           console.log(`[WA PRESENCE] [${ownerPhone}] Owner is now ${isOnline?'ONLINE':'OFFLINE'} (${p.lastKnownPresence})`);
         }
@@ -2870,7 +2904,8 @@ async function startAccountBot(ownerPhone){
         if(liveText||liveHasPhoto)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:liveText||'🖼️ Image',hasPhoto:liveHasPhoto,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
         if(isNotify&&msg.key.fromMe){
           const sentId=String(msg.key.id||'');
-          if(!waBotSentMsgIds.get(ownerPhone)?.has(sentId)&&!isBotMessageContent(liveText)){
+          const pending=(waBotPendingSends.get(ownerPhone)||0)>0;
+          if(!pending&&!waBotSentMsgIds.get(ownerPhone)?.has(sentId)&&!isBotMessageContent(liveText)){
             waOwnerManualActiveAt.set(ownerPhone,Date.now());
           }
         }
@@ -2938,9 +2973,10 @@ async function startAccountBot(ownerPhone){
         const send=async(text)=>{
           const taggedText=String(text||'').trim()+BOT_WATERMARK;
           const cleanText=String(text||'').trim();
+          beginWaBotSend(ownerPhone);
+          let sentMsg=null;
           try{
-            const sentMsg=await socket.sendMessage(targetSendJid,{text:taggedText});
-            recordWaBotSentId(ownerPhone,sentMsg?.key?.id);
+            sentMsg=await socket.sendMessage(targetSendJid,{text:taggedText});
             if(sentMsg?.key?.id)storeMessage(sentMsg.key.id,sentMsg.message);
             publishLiveChat(ownerPhone,{
               id:sentMsg?.key?.id||require('crypto').randomUUID(),
@@ -2955,8 +2991,7 @@ async function startAccountBot(ownerPhone){
           }catch(err){
             if(msg.key?.remoteJidAlt&&msg.key.remoteJidAlt!==targetSendJid){
               console.warn(`[WA SEND] Retrying to remoteJidAlt ${msg.key.remoteJidAlt}:`,err.message);
-              const sentMsg=await socket.sendMessage(msg.key.remoteJidAlt,{text:taggedText});
-              recordWaBotSentId(ownerPhone,sentMsg?.key?.id);
+              sentMsg=await socket.sendMessage(msg.key.remoteJidAlt,{text:taggedText});
               if(sentMsg?.key?.id)storeMessage(sentMsg.key.id,sentMsg.message);
               publishLiveChat(ownerPhone,{
                 id:sentMsg?.key?.id||require('crypto').randomUUID(),
@@ -2970,6 +3005,8 @@ async function startAccountBot(ownerPhone){
               return sentMsg;
             }
             throw err;
+          }finally{
+            await finishWaBotSend(ownerPhone,socket,sentMsg?.key?.id);
           }
         };
 
