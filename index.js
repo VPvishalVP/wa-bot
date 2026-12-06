@@ -2517,10 +2517,29 @@ app.get('/pair', requireWebLogin, async(req,res)=>{
 });
 
 const { getChatReply } = require('./chatBank');
-const { getGroqReply } = require('./groqAI');
+const { getGroqReply, hasAIConfigured } = require('./groqAI');
 const crypto = require('crypto');
 const aairaAuth = require('./aairaAuth');
-const greetedSenders = new Set();
+const WELCOME_COOLDOWN_MS = 6 * 3600 * 1000;
+const greetedSenders = new Map();
+function hasRecentWaWelcomeGreeting(owner, senderJid, cooldownMs = WELCOME_COOLDOWN_MS) {
+  const buf = liveChatBuffers.get(owner);
+  if (!Array.isArray(buf) || buf.length === 0) return false;
+  const resolvedJid = lidToPhoneJid.get(senderJid) || senderJid;
+  const now = Date.now();
+  for (let i = buf.length - 1; i >= 0; i--) {
+    const item = buf[i];
+    if (!item || !item.fromMe || (item.jid !== senderJid && item.jid !== resolvedJid)) continue;
+    const lower = String(item.text || '').toLowerCase();
+    if (!(lower.includes('offline assistant') && lower.includes('aaira')) && !lower.includes('mera name aaira hai')) {
+      continue;
+    }
+    const sentAt = Number(item.timestamp || 0);
+    if (sentAt > 0 && now - sentAt < cooldownMs) return true;
+    break;
+  }
+  return false;
+}
 
 // Multi-layer Bot Guard: prevents any two AAIRA bots from ever messaging or auto-replying to each other.
 const BOT_WATERMARK = '\u200B'; // Zero-width space embedded in every bot message
@@ -2701,7 +2720,7 @@ async function cleanupAccountRuntime(phone){
   liveWhatsAppNames.delete(phone);
   liveContactNumbers.delete(phone);
   liveChatListeners.delete(phone);
-  for(const key of greetedSenders){if(key.startsWith(phone+':'))greetedSenders.delete(key);}
+  for(const key of greetedSenders.keys()){if(key.startsWith(phone+':'))greetedSenders.delete(key);}
   for(const key of recentChatContexts.keys()){if(key.startsWith(phone+':'))recentChatContexts.delete(key);}
   await adminRouter.setWhatsAppStatus(phone,'Disconnected');
 }
@@ -3124,9 +3143,11 @@ async function startAccountBot(ownerPhone){
         };
 
         const greetingKey=ownerPhone+':'+sender;
-        const isFirstMessage=!greetedSenders.has(greetingKey);
-        if(isFirstMessage){
-          greetedSenders.add(greetingKey);
+        const lastGreetedAt=Number(greetedSenders.get(greetingKey)||0);
+        const greetedRecently=(lastGreetedAt>0&&Date.now()-lastGreetedAt<WELCOME_COOLDOWN_MS)||hasRecentWaWelcomeGreeting(ownerPhone,sender,WELCOME_COOLDOWN_MS);
+        if(!greetedRecently){
+          greetedSenders.set(greetingKey,Date.now());
+          if(greetedSenders.size>5000)greetedSenders.delete(greetedSenders.keys().next().value);
           await send('*Heyy! 💗 Mai '+greetingName+' ♥️ KA OFFLINE ASSISTANT 😴✨ AI HU MERA NAME AAIRA HAI*');
           console.log(`[WA] Sent welcome greeting to ${sender} on account ${ownerPhone}`);
         }
@@ -3141,8 +3162,8 @@ async function startAccountBot(ownerPhone){
         let replyText=null;
         let generatedByAI=false;
         let generatedBySavedModel=false;
-        // Groq is independent: it can run while Saved Model is OFF.
-        if(aiSettings.groqAIEnabled&&(process.env.GROQ_API_KEY||process.env.GROQ_API_KEY_2)){
+        // AI is independent: runs via FreeModel/Groq while Saved Model is OFF.
+        if(aiSettings.groqAIEnabled&&hasAIConfigured()){
           try{
             let imageDataUrl=null;
             if(incomingImage){
