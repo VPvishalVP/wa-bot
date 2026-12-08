@@ -80,19 +80,33 @@ function isWaViewOnceMessage(message) {
   );
 }
 
-function getWaPhotoDescriptor(message) {
+const MAX_WA_MEDIA_BYTES = 25 * 1024 * 1024;
+const MAX_WA_RAM_CACHE_BYTES = 6 * 1024 * 1024;
+
+function getWaMediaDescriptor(message) {
   const m = unwrapWaMessage(message);
   if (!m) return null;
   if (m.imageMessage) {
-    return { msgObj: m.imageMessage, mime: String(m.imageMessage.mimetype || 'image/jpeg').split(';')[0] };
+    return { kind: 'image', msgObj: m.imageMessage, mime: String(m.imageMessage.mimetype || 'image/jpeg').split(';')[0] };
+  }
+  if (m.videoMessage) {
+    return { kind: 'video', msgObj: m.videoMessage, mime: String(m.videoMessage.mimetype || 'video/mp4').split(';')[0] };
   }
   if (m.documentMessage && String(m.documentMessage.mimetype || '').toLowerCase().startsWith('image/')) {
-    return { msgObj: m.documentMessage, mime: String(m.documentMessage.mimetype || 'image/jpeg').split(';')[0] };
+    return { kind: 'image', msgObj: m.documentMessage, mime: String(m.documentMessage.mimetype || 'image/jpeg').split(';')[0] };
+  }
+  if (m.documentMessage && String(m.documentMessage.mimetype || '').toLowerCase().startsWith('video/')) {
+    return { kind: 'video', msgObj: m.documentMessage, mime: String(m.documentMessage.mimetype || 'video/mp4').split(';')[0] };
   }
   if (m.stickerMessage) {
-    return { msgObj: m.stickerMessage, mime: String(m.stickerMessage.mimetype || 'image/webp').split(';')[0] };
+    return { kind: 'image', msgObj: m.stickerMessage, mime: String(m.stickerMessage.mimetype || 'image/webp').split(';')[0] };
   }
   return null;
+}
+
+function getWaPhotoDescriptor(message) {
+  const desc = getWaMediaDescriptor(message);
+  return desc?.kind === 'image' ? desc : null;
 }
 
 function getWaImageMessage(message) {
@@ -100,15 +114,17 @@ function getWaImageMessage(message) {
 }
 
 function cacheWaMedia(owner, msgId, mime, buffer, skipDisk = false, isThumb = false) {
-  if (!owner || !msgId || !buffer?.length) return;
+  if (!owner || !msgId || !buffer?.length || buffer.length > MAX_WA_MEDIA_BYTES) return;
   const k = `${owner}:${msgId}`;
   const cleanMime = String(mime || 'image/jpeg').split(';')[0];
   const buf = Buffer.from(buffer);
   const existing = waMediaCache.get(k);
   if (isThumb && existing && !existing.isThumb && existing.buffer?.length) return;
-  waMediaCache.set(k, { mime: cleanMime, buffer: buf, isThumb: !!isThumb });
-  if (waMediaCache.size > 150) {
-    waMediaCache.delete(waMediaCache.keys().next().value);
+  if (buf.length <= MAX_WA_RAM_CACHE_BYTES) {
+    waMediaCache.set(k, { mime: cleanMime, buffer: buf, isThumb: !!isThumb });
+    if (waMediaCache.size > 60) {
+      waMediaCache.delete(waMediaCache.keys().next().value);
+    }
   }
   if (skipDisk) return;
   const dir = require('path').join(waMediaDir, safeMediaName(owner));
@@ -192,11 +208,14 @@ async function resolveAndCacheWaMedia(owner, msgId, rawMsg, socket) {
   if (mem?.buffer?.length && !mem.isThumb) return mem;
   const diskFull = await readWaMediaFromDisk(owner, msgId, false);
   if (diskFull?.buffer?.length) {
-    waMediaCache.set(cacheKey, diskFull);
+    if (diskFull.buffer.length <= MAX_WA_RAM_CACHE_BYTES) {
+      waMediaCache.set(cacheKey, diskFull);
+      if (waMediaCache.size > 60) waMediaCache.delete(waMediaCache.keys().next().value);
+    }
     return diskFull;
   }
   const sourceMsg = rawMsg || waRawMediaMsgs.get(cacheKey) || await readRawWaMediaFromDisk(owner, msgId);
-  const desc = getWaPhotoDescriptor(sourceMsg?.message);
+  const desc = getWaMediaDescriptor(sourceMsg?.message);
   if (sourceMsg && desc) {
     if (waMediaInFlight.has(cacheKey)) return waMediaInFlight.get(cacheKey);
 
@@ -207,7 +226,7 @@ async function resolveAndCacheWaMedia(owner, msgId, rawMsg, socket) {
           ? { logger: pino({ level: 'warn' }), reuploadRequest: socket.updateMediaMessage }
           : undefined;
         const buf = await downloadMediaMessage({ ...sourceMsg, message: unwrapped }, 'buffer', {}, ctx);
-        if (buf && buf.length) {
+        if (buf && buf.length && buf.length <= MAX_WA_MEDIA_BYTES) {
           cacheWaMedia(owner, msgId, desc.mime, buf, false, false);
           return { mime: desc.mime, buffer: Buffer.from(buf), isThumb: false };
         }
@@ -327,6 +346,7 @@ function publishLiveChat(owner,item){
     phoneNumber:incomingNumber||numbers.get(item.jid)||'',
     fromMe:!!item.fromMe,
     ...(item.hasPhoto?{hasPhoto:true}:{}),
+    ...(item.hasVideo?{hasVideo:true}:{}),
     ...(item.isViewOnce?{isViewOnce:true}:{}),
     ...(item.isDeleted?{isDeleted:true}:{}),
     timestamp:Number(item.timestamp)||Date.now(),
@@ -338,6 +358,7 @@ function publishLiveChat(owner,item){
     if(existing){
       let upd=false;
       if(entry.hasPhoto&&!existing.hasPhoto){existing.hasPhoto=true;upd=true;}
+      if(entry.hasVideo&&!existing.hasVideo){existing.hasVideo=true;upd=true;}
       if(entry.isViewOnce&&!existing.isViewOnce){existing.isViewOnce=true;upd=true;}
       if(entry.isDeleted&&!existing.isDeleted){existing.isDeleted=true;existing.deletedAt=Date.now();upd=true;}
       if(upd)scheduleSaveLiveChatBuffer(owner);
@@ -1017,8 +1038,8 @@ async function syncLiveChatHistory(forceRender){
       const newLen=d.items.length;
       const oldLast=liveChatItems[oldLen-1]?.id;
       const newLast=d.items[newLen-1]?.id;
-      const oldPhotoCnt=liveChatItems.reduce(function(n,x){return n+(x?.hasPhoto?1:0);},0);
-      const newPhotoCnt=d.items.reduce(function(n,x){return n+(x?.hasPhoto?1:0);},0);
+      const oldPhotoCnt=liveChatItems.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0);},0);
+      const newPhotoCnt=d.items.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0);},0);
       if(forceRender||oldLen!==newLen||oldLast!==newLast||oldPhotoCnt!==newPhotoCnt||d.items.some(function(x,i){return x?.isDeleted!==liveChatItems[i]?.isDeleted||x?.chatDeleted!==liveChatItems[i]?.chatDeleted;})){
         liveChatItems=d.items;
         if(liveChatItems.length>25000)liveChatItems=liveChatItems.slice(-25000);
@@ -1096,8 +1117,9 @@ function connectLiveChat(){
       if(item&&item.text){
         const idx=liveChatItems.findIndex(function(x){return x.id===item.id;});
         if(idx>=0){
-          if(item.hasPhoto&&!liveChatItems[idx].hasPhoto){
-            liveChatItems[idx].hasPhoto=true;
+          if((item.hasPhoto&&!liveChatItems[idx].hasPhoto)||(item.hasVideo&&!liveChatItems[idx].hasVideo)){
+            if(item.hasPhoto)liveChatItems[idx].hasPhoto=true;
+            if(item.hasVideo)liveChatItems[idx].hasVideo=true;
             renderLiveChats();
           }
         }else{
@@ -1382,7 +1404,52 @@ function renderLiveChats(forceScroll){
       d.appendChild(voB);
     }
 
-    if((x.hasPhoto||(x.text&&(x.text.indexOf('🖼️ Image')===0||x.text.indexOf('🎭 Sticker')===0||x.text.indexOf('👁️ View-Once Photo')===0)))&&x.id){
+    const isWaVideo=!!(x.hasVideo||(x.text&&(x.text.indexOf('🎥 Video')===0||x.text.indexOf('👁️ View-Once Video')===0)));
+    const isWaPhoto=!isWaVideo&&!!(x.hasPhoto||(x.text&&(x.text.indexOf('🖼️ Image')===0||x.text.indexOf('🎭 Sticker')===0||x.text.indexOf('👁️ View-Once Photo')===0)));
+    if(isWaVideo&&x.id){
+      const vidWrap=document.createElement('div');
+      vidWrap.style.cssText='margin:4px 0 6px';
+      const vid=document.createElement('video');
+      vid.className='chat-photo';
+      vid.controls=true;
+      vid.playsInline=true;
+      vid.preload='metadata';
+      vid.style.background='#000';
+      vid.style.cursor='pointer';
+      vid.poster='/api/live-chat/media/'+encodeURIComponent(x.id)+'?thumb=1'+(mediaRefreshTick?'&v='+mediaRefreshTick:'');
+      vid.src='/api/live-chat/media/'+encodeURIComponent(x.id)+'?full=1'+(mediaRefreshTick?'&v='+mediaRefreshTick:'');
+      vid.onerror=function(){
+        const tries=Number(vid.dataset.retries||'0');
+        if(tries<3){
+          vid.dataset.retries=String(tries+1);
+          setTimeout(function(){vid.src='/api/live-chat/media/'+encodeURIComponent(x.id)+'?full=1&r='+Date.now();vid.load();},tries===0?2000:5000);
+          return;
+        }
+        vidWrap.remove();
+        if(d.querySelector('[data-wa-fallback]'))return;
+        const fb=document.createElement('div');
+        fb.dataset.waFallback='1';
+        fb.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.45';
+        const reloadBtn=document.createElement('button');
+        reloadBtn.type='button';
+        reloadBtn.textContent='🎥 Video reload (Click)';
+        reloadBtn.style.cssText='margin:4px 0;padding:5px 10px;font-size:12px;border-radius:8px;border:1px solid #10b981;background:rgba(16,185,129,0.16);color:#6ee7b7';
+        reloadBtn.onclick=function(){syncSelectedChatOnDemand(x.jid||selectedLiveJid,true);};
+        fb.appendChild(reloadBtn);
+        if(x.text&&x.text!=='🎥 Video'&&x.text!=='👁️ View-Once Video'){
+          const cap=document.createElement('div');cap.textContent=x.text;cap.style.marginTop='4px';fb.appendChild(cap);
+        }
+        d.insertBefore(fb,d.lastChild);
+      };
+      vidWrap.appendChild(vid);
+      const dl=document.createElement('a');
+      dl.href='/api/live-chat/media/'+encodeURIComponent(x.id)+'?full=1';
+      dl.download='whatsapp-video.mp4';
+      dl.textContent='⬇ Save Video';
+      dl.style.cssText='display:inline-block;margin-top:4px;font-size:11px;color:#6ee7b7;text-decoration:none;background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:6px;padding:2px 8px';
+      vidWrap.appendChild(dl);
+      d.appendChild(vidWrap);
+    }else if(isWaPhoto&&x.id){
       const mediaUrl='/api/live-chat/media/'+encodeURIComponent(x.id)+(mediaRefreshTick?'?v='+mediaRefreshTick:'');
       const img=document.createElement('img');
       img.className='chat-photo';
@@ -1417,7 +1484,8 @@ function renderLiveChats(forceScroll){
       d.appendChild(img);
     }
 
-    if(!(x.hasPhoto&&x.text==='🖼️ Image')){
+    const hideMediaLabel=(isWaPhoto&&(x.text==='🖼️ Image'||x.text==='👁️ View-Once Photo'))||(isWaVideo&&(x.text==='🎥 Video'||x.text==='👁️ View-Once Video'));
+    if(!hideMediaLabel){
       const body=document.createElement('div');
       body.dataset.waFallback='1';
       body.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45';
@@ -1754,14 +1822,31 @@ function tgAppendBubble(m){
     el.appendChild(voB);
   }
   if(m.botReply){const tg=document.createElement('div');tg.className='bot-tag';tg.textContent='✦ AAIRA Bot';el.appendChild(tg);}
-  if((m.hasPhoto||m.text==='🖼️ Photo'||m.text==='👁️ View-Once Photo')&&tgSelectedChatId&&m.id&&new RegExp('^[0-9]+$').test(String(m.id))){
+  const isTgVideo=!!(m.hasVideo||m.text==='🎥 Video'||m.text==='👁️ View-Once Video'||(m.text&&(m.text.indexOf('🎥 Video')===0||m.text.indexOf('👁️ View-Once Video')===0)));
+  const isTgPhoto=!isTgVideo&&!!(m.hasPhoto||m.text==='🖼️ Photo'||m.text==='👁️ View-Once Photo');
+  if(isTgVideo&&tgSelectedChatId&&m.id&&new RegExp('^[0-9]+$').test(String(m.id))){
+    const url='/api/tg/telegram/media/'+encodeURIComponent(tgSelectedChatId)+'/'+encodeURIComponent(m.id);
+    const wrap=document.createElement('div');wrap.style.cssText='margin:4px 0 6px';
+    const vd=document.createElement('video');vd.className='chat-photo';vd.controls=true;vd.playsInline=true;vd.preload='metadata';vd.style.background='#000';vd.style.cursor='pointer';vd.src=url;
+    vd.onerror=()=>{
+      const tries=Number(vd.dataset.retries||'0');
+      if(tries<2){vd.dataset.retries=String(tries+1);setTimeout(()=>{vd.src=url+'?r='+Date.now();vd.load();},2000);return;}
+      wrap.remove();
+      if(!el.querySelector('[data-tg-fb]')&&(!m.text||m.text==='🎥 Video'||m.text==='👁️ View-Once Video')){const fb=document.createElement('div');fb.dataset.tgFb='1';fb.textContent=m.text||'🎥 Video';el.appendChild(fb);}
+    };
+    wrap.appendChild(vd);
+    const dl=document.createElement('a');dl.href=url;dl.download='telegram-video.mp4';dl.textContent='⬇ Save Video';dl.style.cssText='display:inline-block;margin-top:4px;font-size:11px;color:#6ee7b7;text-decoration:none;background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:6px;padding:2px 8px';
+    wrap.appendChild(dl);
+    el.appendChild(wrap);
+  }else if(isTgPhoto&&tgSelectedChatId&&m.id&&new RegExp('^[0-9]+$').test(String(m.id))){
     const url='/api/tg/telegram/media/'+encodeURIComponent(tgSelectedChatId)+'/'+encodeURIComponent(m.id);
     const im=document.createElement('img');im.className='chat-photo';im.loading='lazy';im.alt='Telegram photo';im.src=url;im.title='Click to view full photo';
     im.onclick=()=>openWaPhotoViewer(url,m.text);
     im.onerror=()=>{im.remove();if(!el.querySelector('[data-tg-fb]')&&(!m.text||m.text==='🖼️ Photo'||m.text==='👁️ View-Once Photo')){const fb=document.createElement('div');fb.dataset.tgFb='1';fb.textContent=m.text||'🖼️ Photo';el.appendChild(fb);}};
     el.appendChild(im);
   }
-  if(m.text&&!(m.hasPhoto&&(m.text==='🖼️ Photo'||m.text==='👁️ View-Once Photo'))){const bd=document.createElement('div');bd.textContent=m.text;el.appendChild(bd);}
+  const hideTgLabel=(isTgPhoto&&(m.text==='🖼️ Photo'||m.text==='👁️ View-Once Photo'))||(isTgVideo&&(m.text==='🎥 Video'||m.text==='👁️ View-Once Video'));
+  if(m.text&&!hideTgLabel){const bd=document.createElement('div');bd.textContent=m.text;el.appendChild(bd);}
   if(m.at){const tm=document.createElement('div');tm.className='message-time';tm.textContent=new Date(m.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});el.appendChild(tm);}
   box.appendChild(el);
 }
@@ -2006,22 +2091,53 @@ app.post('/api/live-chat/send',requireWebLogin,async(req,res)=>{
   }
 });
 
+function sendBufferWithRange(req,res,buffer,mime,cacheControl='private, max-age=3600'){
+  const total=buffer.length;
+  res.setHeader('Content-Type',mime||'application/octet-stream');
+  res.setHeader('Accept-Ranges','bytes');
+  res.setHeader('Cache-Control',cacheControl);
+  const range=String(req.headers.range||'');
+  const m=/bytes=(\d*)-(\d*)/i.exec(range);
+  if(m&&total>0){
+    let start=m[1]===''?0:parseInt(m[1],10);
+    let end=m[2]===''?total-1:parseInt(m[2],10);
+    if(m[1]===''&&m[2]!==''){
+      start=Math.max(0,total-parseInt(m[2],10));
+      end=total-1;
+    }
+    if(Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&start<=end&&end<total){
+      res.status(206);
+      res.setHeader('Content-Range',`bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length',end-start+1);
+      return res.send(buffer.subarray(start,end+1));
+    }
+  }
+  res.setHeader('Content-Length',total);
+  return res.send(buffer);
+}
+
 app.get('/api/live-chat/media/:msgId',requireWebLogin,async(req,res)=>{
   try{
     const owner=canonicalPhone(getWebSession(req).phone);
     const msgId=String(req.params.msgId||'');
     if(!msgId)return res.status(400).json({error:'Invalid media id.'});
-    const media=await resolveAndCacheWaMedia(owner,msgId,null,accountSockets.get(owner));
-    if(!media||!media.buffer?.length){
-      console.warn('[LIVE CHAT] Media 404 owner=',owner,'msgId=',msgId,'hasRaw=',waRawMediaMsgs.has(`${owner}:${msgId}`));
-      return res.status(404).json({error:'Photo not found or expired.'});
+    if(req.query.thumb==='1'){
+      const tMedia=await readWaMediaFromDisk(owner,msgId,true);
+      const mem=waMediaCache.get(`${owner}:${msgId}`);
+      const candidate=(tMedia&&tMedia.mime?.startsWith('image/'))?tMedia:(mem&&mem.mime?.startsWith('image/')?mem:null);
+      if(!candidate?.buffer?.length)return res.status(404).end();
+      return sendBufferWithRange(req,res,candidate.buffer,candidate.mime||'image/jpeg');
     }
-    res.setHeader('Content-Type',media.mime||'image/jpeg');
-    res.setHeader('Cache-Control','private, max-age=3600');
-    res.send(media.buffer);
+    const wantFullOnly=req.query.full==='1';
+    const media=await resolveAndCacheWaMedia(owner,msgId,null,accountSockets.get(owner));
+    if(!media||!media.buffer?.length||(wantFullOnly&&media.isThumb)){
+      console.warn('[LIVE CHAT] Media 404 owner=',owner,'msgId=',msgId,'hasRaw=',waRawMediaMsgs.has(`${owner}:${msgId}`),'wantFull=',wantFullOnly);
+      return res.status(404).json({error:'Media not found or still downloading.'});
+    }
+    return sendBufferWithRange(req,res,media.buffer,media.mime||'image/jpeg');
   }catch(e){
     console.error('[LIVE CHAT] Media load failed:',e.message);
-    res.status(502).json({error:'Photo load failed.'});
+    res.status(502).json({error:'Media load failed.'});
   }
 });
 
@@ -2040,7 +2156,7 @@ app.post('/api/live-chat/sync-chat',requireWebLogin,async(req,res)=>{
     const chatMsgs=buf
       .filter(x=>x&&!x.isPlaceholder&&x.id&&!String(x.id).startsWith('chat_')&&x.jid===jid)
       .sort((a,b)=>Number(a.timestamp||0)-Number(b.timestamp||0));
-    const photoItems=chatMsgs.filter(x=>x.hasPhoto||(x.text&&(x.text.startsWith('🖼️')||x.text.startsWith('🎭'))));
+    const photoItems=chatMsgs.filter(x=>x.hasPhoto||x.hasVideo||(x.text&&(x.text.startsWith('🖼️')||x.text.startsWith('🎭')||x.text.startsWith('🎥')||x.text.startsWith('👁️ View-Once'))));
     const mediaReqs=[];
     const resendKeys=[];
     for(const x of photoItems.slice(-15)){
@@ -2303,18 +2419,28 @@ app.get('/api/tg/telegram/media/:chatId/:msgId', requireWebLogin, async (req, re
     const owner = canonicalPhone(getWebSession(req).phone);
     let cookie = await ensureTgSsoCookie(owner, false);
     const tgPath = `/api/telegram/media/${encodeURIComponent(req.params.chatId)}/${encodeURIComponent(req.params.msgId)}`;
+    const fwdHeaders = { cookie };
+    if (req.headers.range) fwdHeaders.range = String(req.headers.range);
     let r = await fetch(TG_BOT_USER_BASE + tgPath, {
-      headers: { cookie },
-      signal: AbortSignal.timeout(20000)
+      headers: fwdHeaders,
+      signal: AbortSignal.timeout(45000)
     });
     if (r.status === 401) {
       await clearTgUserCookie(owner);
       cookie = await ensureTgSsoCookie(owner, true);
-      r = await fetch(TG_BOT_USER_BASE + tgPath, { headers: { cookie }, signal: AbortSignal.timeout(20000) });
+      const retryHeaders = { cookie };
+      if (req.headers.range) retryHeaders.range = String(req.headers.range);
+      r = await fetch(TG_BOT_USER_BASE + tgPath, { headers: retryHeaders, signal: AbortSignal.timeout(45000) });
     }
     if (!r.ok) return res.status(r.status).end();
     const buf = Buffer.from(await r.arrayBuffer());
-    res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
+    res.status(r.status);
+    res.setHeader('Content-Type', r.headers.get('content-type') || 'application/octet-stream');
+    const cr = r.headers.get('content-range');
+    if (cr) res.setHeader('Content-Range', cr);
+    const ar = r.headers.get('accept-ranges');
+    if (ar) res.setHeader('Accept-Ranges', ar);
+    res.setHeader('Content-Length', buf.length);
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.send(buf);
   } catch (e) {
@@ -2974,10 +3100,11 @@ async function startAccountBot(ownerPhone){
         if(!jid||jid==='status@broadcast'||jid.endsWith('@newsletter')||jid.endsWith('@broadcast'))continue;
         const text=liveMessageText(msg.message);
         if(!text)continue;
-        const histDesc=getWaPhotoDescriptor(msg.message);
-        const histHasPhoto=!!histDesc;
+        const histDesc=getWaMediaDescriptor(msg.message);
+        const histHasPhoto=histDesc?.kind==='image';
+        const histHasVideo=histDesc?.kind==='video';
         const histViewOnce=isWaViewOnceMessage(msg.message);
-        if(histHasPhoto&&msg.key?.id){
+        if((histHasPhoto||histHasVideo)&&msg.key?.id){
           storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
           const thumb=extractWaThumbnailBuffer(histDesc.msgObj);
           if(thumb){
@@ -2988,7 +3115,8 @@ async function startAccountBot(ownerPhone){
             dlTasks.push(resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket).catch(()=>null));
           }
         }
-        publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text:(histViewOnce&&text==='🖼️ Image'?'👁️ View-Once Photo':text),hasPhoto:histHasPhoto,isViewOnce:histViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        const histLabel=(histViewOnce&&text==='🖼️ Image')?'👁️ View-Once Photo':(histViewOnce&&text==='🎥 Video'?'👁️ View-Once Video':text);
+        publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text:histLabel,hasPhoto:histHasPhoto,hasVideo:histHasVideo,isViewOnce:histViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
       }
       if((messages||[]).length){
         notifyLiveChatRefresh(ownerPhone);
@@ -3017,10 +3145,11 @@ async function startAccountBot(ownerPhone){
         }
 
         const liveText=liveMessageText(msg.message).trim();
-        const liveDesc=getWaPhotoDescriptor(msg.message);
-        const liveHasPhoto=!!liveDesc;
+        const liveDesc=getWaMediaDescriptor(msg.message);
+        const liveHasPhoto=liveDesc?.kind==='image';
+        const liveHasVideo=liveDesc?.kind==='video';
         const liveViewOnce=isWaViewOnceMessage(msg.message);
-        if(liveHasPhoto&&msg.key?.id){
+        if((liveHasPhoto||liveHasVideo)&&msg.key?.id){
           storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
           const thumb=extractWaThumbnailBuffer(liveDesc.msgObj);
           if(thumb){
@@ -3032,8 +3161,8 @@ async function startAccountBot(ownerPhone){
             dlPromise.then(res=>{if(res&&!res.isThumb)notifyLiveChatRefresh(ownerPhone,liveJid);});
           }
         }
-        const savedLabel=(liveViewOnce&&(!liveText||liveText==='🖼️ Image'))?'👁️ View-Once Photo':(liveViewOnce&&liveText==='🎥 Video')?'👁️ View-Once Video':(liveText||'🖼️ Image');
-        if(liveText||liveHasPhoto)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:savedLabel,hasPhoto:liveHasPhoto,isViewOnce:liveViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        const savedLabel=(liveViewOnce&&(!liveText||liveText==='🖼️ Image'))?'👁️ View-Once Photo':(liveViewOnce&&liveText==='🎥 Video')?'👁️ View-Once Video':(liveText||(liveHasVideo?'🎥 Video':'🖼️ Image'));
+        if(liveText||liveHasPhoto||liveHasVideo)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:savedLabel,hasPhoto:liveHasPhoto,hasVideo:liveHasVideo,isViewOnce:liveViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
         if(isNotify&&msg.key.fromMe){
           const sentId=String(msg.key.id||'');
           const pending=(waBotPendingSends.get(ownerPhone)||0)>0;
