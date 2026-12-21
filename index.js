@@ -389,25 +389,25 @@ function publishLiveChat(owner,item){
 
   b.push(entry);
 
-  // Keep up to 300 messages per conversation
+  // Keep up to 1,500 messages per conversation
   const perJid=b.filter(x=>x.jid===entry.jid);
-  if(perJid.length>300){
-    const remove=new Set(perJid.slice(0,perJid.length-300).map(x=>x.id));
+  if(perJid.length>1500){
+    const remove=new Set(perJid.slice(0,perJid.length-1500).map(x=>x.id));
     b=b.filter(x=>!remove.has(x.id));
   }
 
-  // Keep up to 1,000 distinct conversations
+  // Keep up to 2,500 distinct conversations (prioritizing deleted/saved chats)
   const latestByJid=new Map();
   for(const x of b){
     const prev=latestByJid.get(x.jid);
     if(!prev||x.timestamp>prev.timestamp)latestByJid.set(x.jid,x);
   }
-  const newestJids=[...latestByJid.values()].sort((a,c)=>c.timestamp-a.timestamp).slice(0,1000).map(x=>x.jid);
+  const newestJids=[...latestByJid.values()].sort((a,c)=>c.timestamp-a.timestamp).slice(0,2500).map(x=>x.jid);
   const keep=new Set(newestJids);
   b=b.filter(x=>keep.has(x.jid));
 
-  // Keep up to 25,000 total messages in buffer
-  if(b.length>25000)b.splice(0,b.length-25000);
+  // Keep up to 60,000 total messages in buffer
+  if(b.length>60000)b.splice(0,b.length-60000);
   liveChatBuffers.set(owner,b);
   scheduleSaveLiveChatBuffer(owner);
   for(const fn of liveChatListeners.get(owner)||[]){try{fn(entry)}catch{}}
@@ -1081,7 +1081,7 @@ async function syncLiveChatHistory(forceRender){
       const newPhotoCnt=d.items.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0)+(x?.hasAudio?4:0)+(x?.hasDoc?8:0);},0);
       if(forceRender||oldLen!==newLen||oldLast!==newLast||oldPhotoCnt!==newPhotoCnt||d.items.some(function(x,i){return x?.isDeleted!==liveChatItems[i]?.isDeleted||x?.chatDeleted!==liveChatItems[i]?.chatDeleted||x?.text!==liveChatItems[i]?.text||x?.isEdited!==liveChatItems[i]?.isEdited;})){
         liveChatItems=d.items;
-        if(liveChatItems.length>25000)liveChatItems=liveChatItems.slice(-25000);
+        if(liveChatItems.length>60000)liveChatItems=liveChatItems.slice(-60000);
         renderLiveChats();
       }
     }
@@ -1145,7 +1145,7 @@ function connectLiveChat(){
       const snap=JSON.parse(e.data);
       if(Array.isArray(snap)&&snap.length){
         liveChatItems=snap;
-        if(liveChatItems.length>25000)liveChatItems=liveChatItems.slice(-25000);
+        if(liveChatItems.length>60000)liveChatItems=liveChatItems.slice(-60000);
         renderLiveChats();
       }
     }catch(_){}
@@ -1163,7 +1163,7 @@ function connectLiveChat(){
           }
         }else{
           liveChatItems.push(item);
-          if(liveChatItems.length>25000)liveChatItems=liveChatItems.slice(-25000);
+          if(liveChatItems.length>60000)liveChatItems=liveChatItems.slice(-60000);
           renderLiveChats();
         }
       }
@@ -1397,7 +1397,7 @@ function renderLiveChats(forceScroll){
     if(x.jid===selectedLiveJid)return true;
     if(selectedPhone&&x.phoneNumber&&x.phoneNumber===selectedPhone)return true;
     return false;
-  }).sort(function(a,b){return Number(a.timestamp||0)-Number(b.timestamp||0);}).slice(-300);
+  }).sort(function(a,b){return Number(a.timestamp||0)-Number(b.timestamp||0);}).slice(-1500);
 
   if(!shown.length){
     const p=document.createElement('p');
@@ -1944,7 +1944,16 @@ async function tgOpenChat(id,scroll){
     const box=document.getElementById('tgChatMessages');box.replaceChildren();
     const msgs=d.chat.messages||[];
     if(!msgs.length){const p=document.createElement('p');p.className='note';p.textContent='Is chat me abhi koi message nahi hai.';box.appendChild(p);}
-    else{msgs.forEach(tgAppendBubble);}
+    else{
+      const olderId=msgs.map(m=>Number(m.id)).filter(n=>Number.isFinite(n)&&n>0).sort((a,b)=>a-b)[0];
+      if(olderId){
+        const ob=document.createElement('button');ob.type='button';ob.textContent='⬆ Load Older Messages & Photos';
+        ob.style.cssText='width:100%;margin:0 0 8px;padding:7px;font-size:12px;border-radius:8px;border:1px solid #10b981;background:rgba(16,185,129,0.14);color:#6ee7b7;cursor:pointer';
+        ob.onclick=async()=>{ob.disabled=true;ob.textContent='⏳ Loading...';try{await tgApi('/telegram/chat/'+encodeURIComponent(id)+'?limit=200&beforeId='+olderId);await tgOpenChat(id,false);}catch(e){ob.textContent='Retry: Load Older';ob.disabled=false;}};
+        box.appendChild(ob);
+      }
+      msgs.forEach(tgAppendBubble);
+    }
     document.getElementById('tgReplyInp').disabled=false;
     document.getElementById('tgSendBtn').disabled=false;
     document.getElementById('tgAttachPhotoBtn').disabled=false;
@@ -2244,7 +2253,7 @@ app.post('/api/live-chat/sync-chat',requireWebLogin,async(req,res)=>{
     const photoItems=chatMsgs.filter(x=>x.hasPhoto||x.hasVideo||x.hasAudio||x.hasDoc||(x.text&&(x.text.startsWith('🖼️')||x.text.startsWith('🎭')||x.text.startsWith('🎥')||x.text.startsWith('🎤')||x.text.startsWith('🔊')||x.text.startsWith('📎')||x.text.startsWith('👁️ View-Once'))));
     const mediaReqs=[];
     const resendKeys=[];
-    for(const x of photoItems.slice(-15)){
+    for(const x of photoItems.slice(-60)){
       if(waRawMediaMsgs.has(`${owner}:${x.id}`)){
         mediaReqs.push(resolveAndCacheWaMedia(owner,x.id,null,socket).catch(()=>null));
       }else{
@@ -2263,16 +2272,17 @@ app.post('/api/live-chat/sync-chat',requireWebLogin,async(req,res)=>{
       Promise.allSettled(mediaReqs).then(()=>notifyLiveChatRefresh(owner,jid));
     }
     if(resendKeys.length&&typeof socket.requestPlaceholderResend==='function'){
-      for(const k of resendKeys.slice(-8)){
+      for(const k of resendKeys.slice(-25)){
         socket.requestPlaceholderResend(k).catch(()=>{});
       }
     }
-    const anchor=chatMsgs[chatMsgs.length-1]||null;
+    // Use the oldest saved message as anchor so WhatsApp returns earlier messages & photos too
+    const anchor=chatMsgs[0]||null;
     if(!anchor){
       return res.json({success:true,queued:mediaReqs.length>0||resendKeys.length>0,reason:mediaReqs.length?'Re-downloading cached media':'No anchor message yet'});
     }
     await socket.fetchMessageHistory(
-      50,
+      100,
       {remoteJid:jid,fromMe:!!anchor.fromMe,id:anchor.id},
       Number(anchor.timestamp||Date.now())
     );
@@ -2495,7 +2505,13 @@ app.post('/api/tg/telegram/auto-reply', requireWebLogin, (req, res) => proxyTgJs
 app.post('/api/tg/telegram/offline-only', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/offline-only', 'POST'));
 app.get('/api/tg/telegram/chats', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/chats' + (req.query.sync === '1' ? '?sync=1' : ''), 'GET'));
 app.post('/api/tg/telegram/resync', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/resync', 'POST'));
-app.get('/api/tg/telegram/chat/:id', requireWebLogin, (req, res) => proxyTgJson(req, res, `/api/telegram/chat/${encodeURIComponent(req.params.id)}`, 'GET'));
+app.get('/api/tg/telegram/chat/:id', requireWebLogin, (req, res) => {
+  const qs = new URLSearchParams();
+  if (req.query.limit) qs.set('limit', String(req.query.limit));
+  if (req.query.beforeId) qs.set('beforeId', String(req.query.beforeId));
+  const suffix = qs.toString() ? '?' + qs.toString() : '';
+  return proxyTgJson(req, res, `/api/telegram/chat/${encodeURIComponent(req.params.id)}${suffix}`, 'GET');
+});
 app.post('/api/tg/telegram/send', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/send', 'POST'));
 app.post('/api/tg/telegram/send-photo', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/send-photo', 'POST'));
 
@@ -2954,7 +2970,7 @@ async function startAccountBot(ownerPhone){
       lock = await aairaAuth.claimWhatsAppSessionLock(ownerPhone, instanceToken, 120);
     }
     if(lock!==true && lock!=='claimed' && lock?.claimed!==true)throw new Error('WhatsApp account session lock could not be acquired');
-    try{const savedChats=await aairaAuth.loadLiveChatBuffer(ownerPhone);liveChatBuffers.set(ownerPhone,savedChats.slice(-25000));}catch(e){console.error('[LIVE CHAT] Restore failed:',e.message);}
+    try{const savedChats=await aairaAuth.loadLiveChatBuffer(ownerPhone);liveChatBuffers.set(ownerPhone,savedChats.slice(-60000));}catch(e){console.error('[LIVE CHAT] Restore failed:',e.message);}
     const {state,saveCreds,clearAuthState}=await useSupabaseAuthState('account_'+ownerPhone, ownerPhone);
     let waVersion;try{const live=await fetchLatestWaWebVersion();if(Array.isArray(live?.version)&&live.version.length===3)waVersion=live.version;}catch(e){console.warn('[WA] Version lookup:',e.message);}
     const socket=makeWASocket({
@@ -2968,7 +2984,7 @@ async function startAccountBot(ownerPhone){
       retryRequestDelayMs:300,
       maxMsgRetryCount:3,
       markOnlineOnConnect:false,
-      syncFullHistory:false,
+      syncFullHistory:true,
       browser:Browsers.ubuntu('Chrome'),
       getMessage: async (key) => {
         return recentMessagesStore.get(key.id) || undefined;
@@ -3218,9 +3234,10 @@ async function startAccountBot(ownerPhone){
               cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,false,true);
             }
           }
-          if(histQueued<60){
+          if(histQueued<250){
             histQueued++;
-            dlTasks.push(resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket).catch(()=>null));
+            const runTask=()=>resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket).catch(()=>null);
+            dlTasks.push(runTask);
           }
         }
         const histLabel=(histViewOnce&&text==='🖼️ Image')?'👁️ View-Once Photo':(histViewOnce&&text==='🎥 Video'?'👁️ View-Once Video':(histViewOnce&&histHasAudio?'👁️ View-Once Voice':text));
@@ -3230,7 +3247,12 @@ async function startAccountBot(ownerPhone){
         notifyLiveChatRefresh(ownerPhone);
       }
       if(dlTasks.length){
-        Promise.allSettled(dlTasks).then(()=>notifyLiveChatRefresh(ownerPhone));
+        (async()=>{
+          for(let i=0;i<dlTasks.length;i+=4){
+            await Promise.allSettled(dlTasks.slice(i,i+4).map(fn=>fn()));
+          }
+          notifyLiveChatRefresh(ownerPhone);
+        })().catch(()=>{});
       }
     });
 
