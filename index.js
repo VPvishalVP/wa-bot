@@ -605,6 +605,49 @@ border:2px dashed #10b981;border-radius:14px;margin-top:14px;min-height:60px;bac
 .chat-layout{display:grid;grid-template-columns:minmax(140px,34%) 1fr;gap:12px;min-height:360px}.chat-contacts,.chat-messages{border:1px solid #444;border-radius:12px;padding:10px;min-width:0}.chat-contacts{max-height:480px;overflow-y:auto;background:rgba(8,8,8,0.65)}.chat-messages{display:flex;flex-direction:column;gap:10px;max-height:480px;overflow-y:auto;background:rgba(5,5,5,0.75);padding:14px}.chat-contacts::-webkit-scrollbar,.chat-messages::-webkit-scrollbar{width:6px}.chat-contacts::-webkit-scrollbar-thumb,.chat-messages::-webkit-scrollbar-thumb{background:#444;border-radius:3px}.bubble{max-width:85%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45}.bubble.in{align-self:flex-start;background:#202c33;color:#e9edef;border:1px solid #374151;border-bottom-left-radius:2px}.bubble.out{align-self:flex-end;background:#005c4b;color:#f0fdf4;border:1px solid #059669;border-bottom-right-radius:2px}.bot-tag{font-size:11px;font-weight:bold;color:#6ee7b7;margin-bottom:4px;display:flex;align-items:center;gap:4px}.message-time{font-size:10px;color:#a7f3d0;text-align:right;margin-top:5px;white-space:nowrap}.chat-compose{display:flex;gap:8px;margin-top:12px}.chat-compose input{margin:0;flex:1;min-width:0}
 .chat-photo{display:block;max-width:240px;max-height:240px;width:100%;object-fit:cover;border-radius:10px;margin:4px 0 6px;cursor:zoom-in;border:1px solid rgba(255,255,255,.22);transition:transform .15s}
 .chat-photo:hover{transform:scale(1.02);border-color:#10b981}
+/* Authentic WhatsApp Web Dark Layout */
+#liveChatPanel.wa-shell{width:min(1180px,98%);margin:12px auto;padding:0;overflow:hidden;border:1px solid #2a3942;border-radius:14px;background:#111b21;box-shadow:0 12px 42px rgba(0,0,0,.65)}
+.wa-app{display:grid;grid-template-columns:360px 1fr;height:calc(100vh - 28px);min-height:560px;max-height:860px;background:#111b21}
+.wa-sidebar{display:flex;flex-direction:column;border-right:1px solid #222e35;background:#111b21;min-width:0;overflow:hidden}
+.wa-side-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#202c33;border-bottom:1px solid #2a3942}
+.wa-side-header h2{margin:0;font-size:15px;letter-spacing:.3px;color:#e9edef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-icon-btn{margin:0;padding:7px 10px;border-radius:9px;border:1px solid #2f3e46;background:#111b21;color:#aebac1;font-size:13px;font-weight:600;white-space:nowrap}
+.wa-icon-btn:hover{background:#2a3942;color:#e9edef;box-shadow:none}
+.wa-search-wrap{padding:8px 10px;background:#111b21;border-bottom:1px solid #222e35}
+.wa-search-wrap input{margin:0;background:#202c33;border:1px solid #2a3942;border-radius:10px;padding:8px 12px;font-size:13px;color:#e9edef}
+.wa-search-wrap input:focus{border-color:#00a884;box-shadow:none}
+.wa-filter-row{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid #222e35;background:#111b21}
+.wa-filter-btn{margin:0;flex:1;padding:6px 8px;font-size:12px;border-radius:16px;border:1px solid #2a3942;background:#202c33;color:#aebac1;font-weight:600}
+.wa-filter-btn.active{background:rgba(0,168,132,.2);border-color:#00a884;color:#00e5b0}
+.wa-filter-btn:hover{background:#2a3942;color:#fff;box-shadow:none}
+.wa-contact-list{flex:1;overflow-y:auto;padding:4px 6px;background:#111b21;border:none;border-radius:0;max-height:none}
+.wa-contact-row{display:flex;align-items:center;gap:11px;width:100%;margin:2px 0;padding:10px 10px;border:none;border-bottom:1px solid rgba(42,57,66,.55);border-radius:10px;background:transparent;text-align:left;cursor:pointer;color:#e9edef;font-weight:normal;transition:background .15s}
+.wa-contact-row:hover{background:#202c33;color:#e9edef;box-shadow:none}
+.wa-contact-row.active{background:#2a3942}
+.wa-avatar{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;color:#fff;flex-shrink:0;text-transform:uppercase;box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
+.wa-avatar.sm{width:38px;height:38px;font-size:15px}
+.wa-contact-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.wa-chat-pane{display:flex;flex-direction:column;background:#0b141a;min-width:0;overflow:hidden}
+.wa-chat-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;background:#202c33;border-bottom:1px solid #2a3942;min-height:62px}
+.wa-wallpaper{flex:1;display:flex;flex-direction:column;gap:4px;overflow-y:auto;padding:14px 18px;border:none;border-radius:0;max-height:none;background-color:#0b141a;background-image:radial-gradient(rgba(134,150,160,.08) 1px,transparent 1px);background-size:20px 20px}
+.wa-compose-bar{display:flex;align-items:center;gap:8px;margin:0;padding:10px 14px;background:#202c33;border-top:1px solid #2a3942}
+.wa-compose-bar input{margin:0;flex:1;min-width:0;background:#2a3942;border:1px solid #35454f;border-radius:22px;padding:11px 16px;font-size:14px;color:#e9edef}
+.wa-compose-bar input:focus{border-color:#00a884;box-shadow:none}
+.wa-send-btn{margin:0;padding:10px 18px;border-radius:22px;border:none;background:#00a884;color:#0b141a;font-weight:700;font-size:13px}
+.wa-send-btn:hover{background:#06cf9c;color:#0b141a;box-shadow:none}
+.wa-mobile-back{display:none;margin:0;padding:6px 10px;border-radius:8px;border:1px solid #35454f;background:#111b21;color:#e9edef;font-size:15px}
+.wa-pill-sm{font-size:10px;padding:2px 7px;border-radius:10px;font-weight:700;white-space:nowrap}
+.wa-pill-stop{background:rgba(245,158,11,.18);border:1px solid #f59e0b;color:#fde68a}
+.wa-pill-del{background:rgba(239,68,68,.18);border:1px solid #ef4444;color:#fca5a5}
+@media(max-width:760px){
+  #liveChatPanel.wa-shell{width:100%;margin:0;border-radius:0;border:none}
+  .wa-app{grid-template-columns:1fr;height:100dvh;max-height:none;min-height:100vh}
+  .wa-chat-pane{display:none}
+  .wa-app.wa-mobile-chat-open .wa-sidebar{display:none}
+  .wa-app.wa-mobile-chat-open .wa-chat-pane{display:flex}
+  .wa-mobile-back{display:inline-flex;align-items:center}
+  .wa-wallpaper{padding:10px 10px}
+}
 .wa-photo-modal{position:fixed;inset:0;z-index:2147483500;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;padding:18px}
 .wa-photo-card{position:relative;width:min(760px,96%);background:rgba(12,12,14,.96);border:1px solid #555;border-radius:18px;padding:18px;text-align:center}
 .wa-photo-img{max-width:100%;max-height:72vh;border-radius:12px;border:1px solid #444;object-fit:contain;background:#000}
@@ -705,32 +748,40 @@ AAIRA AI assistant smart replies</pre>
 </section>
 </div>
 
-<section class="panel" id="liveChatPanel" style="display:none">
-  <div class="row" style="margin-bottom:10px">
-    <button type="button" onclick="backToMainDashboard()" style="flex:1">← BACK TO DASHBOARD</button>
-    <button type="button" id="refreshChatsBtn" onclick="refreshLiveChatsFull()" style="flex:1;background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7">↻ REFRESH / SYNC ALL</button>
-    <button type="button" id="syncChatPhotosBtn" onclick="syncSelectedChatOnDemand(selectedLiveJid, true)" style="flex:1">📸 LOAD PHOTOS</button>
-  </div>
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
-    <h2 id="liveChatTitle" style="margin:0">💬 LIVE WHATSAPP CHAT (<span id="chatTotalCount">0</span>)</h2>
-    <span id="liveChatStatus" class="pill green" style="font-size:11px;padding:4px 10px">Live auto-sync active</span>
-  </div>
-  <div class="row" style="margin:8px 0 6px;gap:6px">
-    <button type="button" id="tabAllChats" onclick="setChatFilter('all')" style="flex:1;padding:7px 10px;font-size:12px;background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">ALL (<span id="chatCountAll">0</span>)</button>
-    <button type="button" id="tabDirectChats" onclick="setChatFilter('direct')" style="flex:1;padding:7px 10px;font-size:12px">DIRECT (<span id="chatCountDirect">0</span>)</button>
-    <button type="button" id="tabGroupChats" onclick="setChatFilter('groups')" style="flex:1;padding:7px 10px;font-size:12px">GROUPS (<span id="chatCountGroups">0</span>)</button>
-  </div>
-  <input id="chatSearchInput" oninput="renderLiveChats()" placeholder="🔍 Chat naam ya number se search karein..." style="margin:4px 0 10px;background:rgba(5,5,5,.75);font-size:13px;padding:9px 12px;width:100%;border:1px solid #555;border-radius:10px">
-  <div id="liveChatActiveHeader"></div>
-  <div class="chat-layout">
-    <div id="liveChatContacts" class="chat-contacts"><p class="note">Live contacts yahan aayenge</p></div>
-    <div id="liveChatMessages" class="chat-messages"><p class="note">Koi live message nahi hai.</p></div>
-  </div>
-  <div class="chat-compose">
-    <input id="waPhotoFileInput" type="file" accept="image/*" style="display:none">
-    <button type="button" id="waAttachPhotoBtn" onclick="triggerWaPhotoPick()" title="Photo bhejein" style="margin:0;padding:12px 14px">📷</button>
-    <input id="liveChatReply" placeholder="Reply likhein (Press Enter to send)..." maxlength="4000" onkeydown="if(event.key==='Enter')sendLiveChatReply()">
-    <button type="button" id="waSendBtn" onclick="sendLiveChatReply()">SEND</button>
+<section class="panel wa-shell" id="liveChatPanel" style="display:none">
+  <div id="waAppGrid" class="wa-app">
+    <aside class="wa-sidebar">
+      <div class="wa-side-header">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0">
+          <button type="button" class="wa-icon-btn" onclick="backToMainDashboard()" title="Back to Dashboard">←</button>
+          <h2 id="liveChatTitle">Chats (<span id="chatTotalCount">0</span>)</h2>
+        </div>
+        <button type="button" id="refreshChatsBtn" class="wa-icon-btn" onclick="refreshLiveChatsFull()" title="Refresh & Sync All" style="border-color:#00a884;color:#00e5b0">↻ Sync</button>
+      </div>
+      <div class="wa-search-wrap">
+        <input id="chatSearchInput" oninput="renderLiveChats()" placeholder="🔍 Search name or number...">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+          <span id="liveChatStatus" style="font-size:11px;color:#00a884">● Live auto-sync</span>
+        </div>
+      </div>
+      <div class="wa-filter-row">
+        <button type="button" id="tabAllChats" class="wa-filter-btn active" onclick="setChatFilter('all')">All (<span id="chatCountAll">0</span>)</button>
+        <button type="button" id="tabDirectChats" class="wa-filter-btn" onclick="setChatFilter('direct')">Chats (<span id="chatCountDirect">0</span>)</button>
+        <button type="button" id="tabGroupChats" class="wa-filter-btn" onclick="setChatFilter('groups')">Groups (<span id="chatCountGroups">0</span>)</button>
+      </div>
+      <div id="liveChatContacts" class="chat-contacts wa-contact-list"><p class="note" style="padding:12px">Live contacts yahan aayenge</p></div>
+    </aside>
+    <main class="wa-chat-pane">
+      <div id="liveChatActiveHeader" class="wa-chat-header"><span class="note">Left se koi chat select karein</span></div>
+      <div id="liveChatMessages" class="chat-messages wa-wallpaper"><p class="note" style="margin:auto">Select a chat to view messages</p></div>
+      <div class="chat-compose wa-compose-bar">
+        <input id="waPhotoFileInput" type="file" accept="image/*" style="display:none">
+        <button type="button" id="waAttachPhotoBtn" class="wa-icon-btn" onclick="triggerWaPhotoPick()" title="Photo bhejein" style="border-radius:50%;width:40px;height:40px;padding:0;font-size:17px">📷</button>
+        <button type="button" id="syncChatPhotosBtn" class="wa-icon-btn" onclick="syncSelectedChatOnDemand(selectedLiveJid, true)" title="Load older messages & photos" style="border-radius:50%;width:40px;height:40px;padding:0;font-size:15px">↻</button>
+        <input id="liveChatReply" placeholder="Type a message..." maxlength="4000" onkeydown="if(event.key==='Enter')sendLiveChatReply()">
+        <button type="button" id="waSendBtn" class="wa-send-btn" onclick="sendLiveChatReply()">SEND</button>
+      </div>
+    </main>
   </div>
 </section>
 
@@ -1110,18 +1161,59 @@ let liveChatSource=null,liveChatItems=[],selectedLiveJid=null,lastRenderedLiveJi
 function setChatFilter(filter){
   currentChatFilter=filter;
   const tAll=document.getElementById('tabAllChats'),tDir=document.getElementById('tabDirectChats'),tGrp=document.getElementById('tabGroupChats');
-  if(tAll){tAll.style.background=filter==='all'?'rgba(16,185,129,0.22)':'';tAll.style.borderColor=filter==='all'?'#10b981':'';tAll.style.color=filter==='all'?'#6ee7b7':'';}
-  if(tDir){tDir.style.background=filter==='direct'?'rgba(16,185,129,0.22)':'';tDir.style.borderColor=filter==='direct'?'#10b981':'';tDir.style.color=filter==='direct'?'#6ee7b7':'';}
-  if(tGrp){tGrp.style.background=filter==='groups'?'rgba(16,185,129,0.22)':'';tGrp.style.borderColor=filter==='groups'?'#10b981':'';tGrp.style.color=filter==='groups'?'#6ee7b7':'';}
+  if(tAll)tAll.classList.toggle('active',filter==='all');
+  if(tDir)tDir.classList.toggle('active',filter==='direct');
+  if(tGrp)tGrp.classList.toggle('active',filter==='groups');
   renderLiveChats();
 }
+
+function waAvatarColor(seed){
+  const colors=['#00a884','#0284c7','#7c3aed','#db2777','#d97706','#059669','#2563eb','#9333ea','#0d9488','#e11d48'];
+  let h=0;const s=String(seed||'a');
+  for(let i=0;i<s.length;i++)h=((h<<5)-h)+s.charCodeAt(i);
+  return colors[Math.abs(h)%colors.length];
+}
+function waInitials(name,isGroup){
+  if(isGroup)return '👥';
+  const s=String(name||'').replace(/[^a-zA-Z0-9\s]/g,'').trim();
+  if(!s)return '#';
+  const parts=s.split(/\s+/).filter(Boolean);
+  if(parts.length>=2)return (parts[0][0]+parts[1][0]).toUpperCase();
+  return s.slice(0,2).toUpperCase();
+}
+function waIsBotText(t){
+  const s=String(t||'').toLowerCase();
+  return s.includes('offline assistant')||s.includes('mera name aaira')||s.includes('mera naam aaira')||s.startsWith('pong!')||s.startsWith('✨ aaira');
+}
+function waCloseMobileChat(){
+  const g=document.getElementById('waAppGrid');
+  if(g)g.classList.remove('wa-mobile-chat-open');
+}
+async function toggleWaChatPause(jid,currentlyPaused){
+  if(!jid)return;
+  try{
+    const r=await fetch('/api/live-chat/toggle-pause',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({jid,paused:!currentlyPaused})
+    });
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){alert(d.error||'Failed to toggle pause');return;}
+    for(const x of liveChatItems){
+      if(x.jid===jid)x.aiPaused=!!d.paused;
+    }
+    lastRenderedWaMsgSig='';
+    renderLiveChats(false);
+  }catch(_){alert('Server error');}
+}
+let lastRenderedWaMsgSig='';
 
 async function syncSelectedChatOnDemand(jid,manual){
   if(!jid)return;
   if(!manual&&syncedChatJids.has(jid))return;
   syncedChatJids.add(jid);
   const btn=document.getElementById('syncChatPhotosBtn');
-  if(manual&&btn){btn.disabled=true;btn.textContent='⏳ LOADING PHOTOS...';}
+  if(manual&&btn){btn.disabled=true;btn.textContent='⏳';}
   try{
     await fetch('/api/live-chat/sync-chat',{
       method:'POST',
@@ -1134,13 +1226,13 @@ async function syncSelectedChatOnDemand(jid,manual){
     }
   }catch(_){}
   finally{
-    if(manual&&btn){btn.disabled=false;btn.textContent='📸 LOAD PHOTOS';}
+    if(manual&&btn){btn.disabled=false;btn.textContent='↻';}
   }
 }
 
 async function refreshLiveChatsFull(){
   const btn=document.getElementById('refreshChatsBtn');
-  if(btn){btn.disabled=true;btn.textContent='⏳ SYNCING...';}
+  if(btn){btn.disabled=true;btn.textContent='⏳';}
   try{
     await fetch('/api/live-chat/resync',{method:'POST',cache:'no-store'});
     if(selectedLiveJid){
@@ -1149,7 +1241,7 @@ async function refreshLiveChatsFull(){
   }catch(_){}
   mediaRefreshTick++;
   await syncLiveChatHistory(true);
-  if(btn){btn.disabled=false;btn.textContent='↻ REFRESH / SYNC ALL';}
+  if(btn){btn.disabled=false;btn.textContent='↻ Sync';}
 }
 
 async function syncLiveChatHistory(forceRender){
@@ -1414,16 +1506,25 @@ function renderLiveChats(forceScroll){
     });
   }
 
-  if((!selectedLiveJid||!allJids.includes(selectedLiveJid))&&filteredJids.length>0){
-    selectedLiveJid=filteredJids[0];
+  if((!selectedLiveJid||!allJids.includes(selectedLiveJid))&&allJids.length>0){
+    selectedLiveJid=filteredJids[0]||allJids[0];
   }
 
   contacts.replaceChildren();
   if(!filteredJids.length){
     const p=document.createElement('p');
     p.className='note';
+    p.style.padding='16px 12px';
     p.textContent=query?'Search ke mutabiq koi chat nahi mili.':'WhatsApp chats sync hone ka intezar hai...';
     contacts.appendChild(p);
+  }
+
+  // Precompute deleted/paused stats once per chat
+  const delCntByJid=new Map(),chatDelSet=new Set(),pausedSetUi=new Set();
+  for(const x of validItems){
+    if(x.isDeleted)delCntByJid.set(x.jid,(delCntByJid.get(x.jid)||0)+1);
+    if(x.chatDeleted)chatDelSet.add(x.jid);
+    if(x.aiPaused)pausedSetUi.add(x.jid);
   }
 
   filteredJids.forEach(function(jid){
@@ -1431,10 +1532,8 @@ function renderLiveChats(forceScroll){
     const isSelected=(jid===selectedLiveJid);
     const isGroup=jid.endsWith('@g.us');
     const b=document.createElement('button');
-    b.className='contact'+(isSelected?' active':'');
-    b.style.cssText=isSelected
-      ?'background:rgba(16,185,129,0.22);border:1px solid #10b981;border-radius:10px;padding:9px 10px;margin-bottom:6px;width:100%;text-align:left;display:block;cursor:pointer;'
-      :'background:rgba(25,25,25,0.7);border:1px solid #444;border-radius:10px;padding:9px 10px;margin-bottom:6px;width:100%;text-align:left;display:block;cursor:pointer;';
+    b.type='button';
+    b.className='contact wa-contact-row'+(isSelected?' active':'');
 
     const phone=(jid&&jid.indexOf('@s.whatsapp.net')>0)
       ?jid.replace('@s.whatsapp.net','').replace(/[^0-9]/g,'')
@@ -1443,48 +1542,66 @@ function renderLiveChats(forceScroll){
     const isSaved=isRealSavedName(rawSaved)||(isGroup&&rawSaved);
     const displayName=isSaved?rawSaved.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim():(phone?'+'+phone:(isGroup?'WhatsApp Group':'Unknown'));
 
-    const timeStr=aairaFormatListTime(Number(lastItem?.timestamp)||Date.now());
+    const av=document.createElement('div');
+    av.className='wa-avatar';
+    av.style.background=waAvatarColor(jid);
+    av.textContent=waInitials(displayName,isGroup);
+    b.appendChild(av);
 
+    const meta=document.createElement('div');
+    meta.className='wa-contact-meta';
+
+    const timeStr=aairaFormatListTime(Number(lastItem?.timestamp)||Date.now());
     const fromBot=!!lastItem?.fromMe;
     const isPlaceholder=!!lastItem?.isPlaceholder;
-    const snippet=isPlaceholder?'💬 (Chat synced)':String(lastItem?.text||'').slice(0,35);
+    const snippet=isPlaceholder?'':String(lastItem?.text||'').replace(/\s+/g,' ').slice(0,42);
 
     const topRow=document.createElement('div');
-    topRow.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:4px';
+    topRow.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:6px';
     const nameEl=document.createElement('b');
-    nameEl.style.cssText='color:#eee;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
-    const waDelCnt=liveChatItems.filter(function(x){return x.jid===jid&&x.isDeleted;}).length;
-    const waChatDel=liveChatItems.some(function(x){return x.jid===jid&&x.chatDeleted;});
-    const waPaused=liveChatItems.some(function(x){return x.jid===jid&&x.aiPaused;});
-    nameEl.textContent=(isGroup?'👥 ':'')+(waPaused?'⏸️ ':'')+(waChatDel?'🗑️ ':'')+displayName+(waDelCnt?' ['+waDelCnt+' saved]':'')+(waPaused?' [STOP]':'');
+    nameEl.style.cssText='color:#e9edef;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
+    nameEl.textContent=displayName;
     const timeEl=document.createElement('span');
-    timeEl.style.cssText='font-size:10px;color:#9ca3af;white-space:nowrap';
+    timeEl.style.cssText='font-size:11px;color:#8696a0;white-space:nowrap';
     timeEl.textContent=timeStr;
-    topRow.appendChild(nameEl);
-    topRow.appendChild(timeEl);
-    b.appendChild(topRow);
+    topRow.append(nameEl,timeEl);
+    meta.appendChild(topRow);
 
-    if(!isGroup && isSaved && phone){
-      const phoneEl=document.createElement('div');
-      phoneEl.style.cssText='font-size:11px;color:#10b981;margin-top:2px';
-      phoneEl.textContent='+'+phone;
-      b.appendChild(phoneEl);
-    }else if(isGroup){
-      const grpEl=document.createElement('div');
-      grpEl.style.cssText='font-size:10px;color:#38bdf8;margin-top:2px';
-      grpEl.textContent='👥 Group Chat';
-      b.appendChild(grpEl);
+    const botRow=document.createElement('div');
+    botRow.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:6px';
+    const snippetEl=document.createElement('span');
+    snippetEl.style.cssText='font-size:12.5px;color:'+(fromBot?'#8696a0':'#aebac1')+';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
+    snippetEl.textContent=(fromBot?'✓✓ ':'')+snippet;
+    botRow.appendChild(snippetEl);
+
+    const badges=document.createElement('span');
+    badges.style.cssText='display:flex;gap:4px;align-items:center;flex-shrink:0';
+    if(pausedSetUi.has(jid)){
+      const pb=document.createElement('span');pb.className='wa-pill-sm wa-pill-stop';pb.textContent='⏸ STOP';badges.appendChild(pb);
     }
+    if(chatDelSet.has(jid)){
+      const cd=document.createElement('span');cd.className='wa-pill-sm wa-pill-del';cd.textContent='🗑️';badges.appendChild(cd);
+    }
+    const waDelCnt=delCntByJid.get(jid)||0;
+    if(waDelCnt){
+      const db=document.createElement('span');db.className='wa-pill-sm wa-pill-del';db.textContent=waDelCnt+' saved';badges.appendChild(db);
+    }
+    if(badges.childNodes.length)botRow.appendChild(badges);
+    meta.appendChild(botRow);
+    b.appendChild(meta);
 
-    const snippetEl=document.createElement('div');
-    snippetEl.style.cssText='font-size:11px;color:'+(fromBot?'#6ee7b7':'#9ca3af')+';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px';
-    snippetEl.textContent=(fromBot?'🤖 Bot: ':'')+snippet;
-    b.appendChild(snippetEl);
-
-    b.onclick=function(){selectedLiveJid=jid;renderLiveChats(true);syncSelectedChatOnDemand(jid,false);};
+    b.onclick=function(){
+      selectedLiveJid=jid;
+      const g=document.getElementById('waAppGrid');
+      if(g)g.classList.add('wa-mobile-chat-open');
+      lastRenderedWaMsgSig='';
+      renderLiveChats(true);
+      syncSelectedChatOnDemand(jid,false);
+    };
     contacts.appendChild(b);
   });
 
+  const activeIsPaused=selectedLiveJid?pausedSetUi.has(selectedLiveJid):false;
   if(activeHeader){
     activeHeader.replaceChildren();
     if(selectedLiveJid){
@@ -1497,29 +1614,46 @@ function renderLiveChats(forceScroll){
       const isSavedActive=isRealSavedName(rawActiveSaved)||(isGroup&&rawActiveSaved);
       const activeTitle=isSavedActive?rawActiveSaved.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim():(activePhone?'+'+activePhone:(isGroup?'WhatsApp Group':'Unknown'));
 
-      const wrapH=document.createElement('div');
-      wrapH.style.cssText='display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #444;padding-bottom:8px;margin-bottom:8px';
+      const left=document.createElement('div');
+      left.style.cssText='display:flex;align-items:center;gap:10px;min-width:0;flex:1';
+      const backBtn=document.createElement('button');
+      backBtn.type='button';backBtn.className='wa-mobile-back';backBtn.textContent='←';
+      backBtn.onclick=waCloseMobileChat;
+      left.appendChild(backBtn);
+      const avH=document.createElement('div');
+      avH.className='wa-avatar sm';avH.style.background=waAvatarColor(selectedLiveJid);avH.textContent=waInitials(activeTitle,isGroup);
+      left.appendChild(avH);
       const infoBox=document.createElement('div');
+      infoBox.style.cssText='min-width:0;display:flex;flex-direction:column';
       const titleEl=document.createElement('b');
-      titleEl.style.cssText='font-size:15px;color:#6ee7b7';
-      titleEl.textContent=(isGroup?'👥 ':'')+activeTitle;
+      titleEl.style.cssText='font-size:15px;color:#e9edef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      titleEl.textContent=activeTitle;
       infoBox.appendChild(titleEl);
-      if(!isGroup && isSavedActive && activePhone){
-        const pSpan=document.createElement('span');
-        pSpan.style.cssText='font-size:12px;color:#aaa;margin-left:8px';
-        pSpan.textContent='+'+activePhone;
-        infoBox.appendChild(pSpan);
-      }
-      const badge=document.createElement('span');
-      badge.style.cssText='font-size:11px;color:#34d399;background:rgba(16,185,129,0.15);padding:3px 8px;border-radius:12px;border:1px solid #10b981';
-      badge.textContent=isGroup?'👥 Group Active':'Live Active';
-      wrapH.appendChild(infoBox);
-      wrapH.appendChild(badge);
-      activeHeader.appendChild(wrapH);
+      const subEl=document.createElement('span');
+      subEl.style.cssText='font-size:11.5px;color:'+(activeIsPaused?'#fde68a':'#8696a0');
+      subEl.textContent=isGroup?'Group Chat':(activeIsPaused?'⏸️ AAIRA paused (send "start" to resume)':(isSavedActive&&activePhone?'+'+activePhone:'WhatsApp Chat'));
+      infoBox.appendChild(subEl);
+      left.appendChild(infoBox);
+
+      const right=document.createElement('div');
+      right.style.cssText='display:flex;align-items:center;gap:6px;flex-shrink:0';
+      const pauseBtn=document.createElement('button');
+      pauseBtn.type='button';
+      pauseBtn.className='wa-icon-btn';
+      pauseBtn.style.cssText=activeIsPaused
+        ?'border-color:#00a884;color:#00e5b0;background:rgba(0,168,132,0.16);font-size:12px;padding:6px 10px'
+        :'border-color:#f59e0b;color:#fde68a;background:rgba(245,158,11,0.14);font-size:12px;padding:6px 10px';
+      pauseBtn.textContent=activeIsPaused?'▶ START':'⏸ STOP';
+      pauseBtn.title=activeIsPaused?'Resume AAIRA replies in this chat':'Pause AAIRA replies in this chat';
+      pauseBtn.onclick=function(){toggleWaChatPause(selectedLiveJid,activeIsPaused);};
+      right.appendChild(pauseBtn);
+      activeHeader.append(left,right);
+    }else{
+      const emptyH=document.createElement('span');emptyH.className='note';emptyH.textContent='Left se koi chat select karein';
+      activeHeader.appendChild(emptyH);
     }
   }
 
-  messages.replaceChildren();
   const selectedItem=contactMap.get(selectedLiveJid);
   const selectedPhone=selectedItem?.phoneNumber||(selectedLiveJid?.endsWith('@s.whatsapp.net')?selectedLiveJid.split('@')[0]:'');
 
@@ -1530,6 +1664,15 @@ function renderLiveChats(forceScroll){
     if(selectedPhone&&x.phoneNumber&&x.phoneNumber===selectedPhone)return true;
     return false;
   }).sort(function(a,b){return Number(a.timestamp||0)-Number(b.timestamp||0);}).slice(-1500);
+
+  // Skip rebuilding messages DOM if active chat didn't change (prevents video/audio playback resetting)
+  const msgSig=selectedLiveJid+'|'+shown.length+'|'+(shown[shown.length-1]?.id||'')+'|'+shown.reduce(function(a,x){return a+(x.isDeleted?'D':'')+(x.isEdited?'E':'')+(x.hasPhoto?'P':'')+(x.hasVideo?'V':'')+(x.hasAudio?'A':'')+(x.hasDoc?'F':'');},'')+'|'+mediaRefreshTick;
+  if(!forceScroll&&msgSig===lastRenderedWaMsgSig&&selectedLiveJid===lastRenderedLiveJid){
+    return;
+  }
+  lastRenderedWaMsgSig=msgSig;
+
+  messages.replaceChildren();
 
   if(!shown.length){
     const p=document.createElement('p');
@@ -1558,17 +1701,18 @@ function renderLiveChats(forceScroll){
       :'align-self:flex-start;background:#202c33;color:#e9edef;border:1px solid #374151;border-radius:12px 12px 12px 2px;padding:8px 12px;max-width:82%;margin:3px 0;box-shadow:0 1px 3px rgba(0,0,0,0.4);';
 
     if(isOut){
+      if(waIsBotText(x.text)){
+        const tag=document.createElement('div');
+        tag.style.cssText='font-size:11px;font-weight:bold;color:#6ee7b7;margin-bottom:4px;display:flex;align-items:center;gap:4px';
+        tag.textContent='🤖 AAIRA';
+        d.appendChild(tag);
+      }
+    }else if(x.jid&&x.jid.endsWith('@g.us')){
       const tag=document.createElement('div');
-      tag.style.cssText='font-size:11px;font-weight:bold;color:#6ee7b7;margin-bottom:4px;display:flex;align-items:center;gap:4px';
-      tag.textContent='🤖 AAIRA (Bot Reply)';
-      d.appendChild(tag);
-    }else{
-      const tag=document.createElement('div');
-      tag.style.cssText='font-size:11px;font-weight:bold;color:#93c5fd;margin-bottom:4px';
-      const msgSaved=isRealSavedName(x.contactName)?x.contactName:(isRealSavedName(activeSavedName)?activeSavedName:'');
-      const isSavedMsg=isRealSavedName(msgSaved);
+      tag.style.cssText='font-size:11px;font-weight:bold;color:#53bdeb;margin-bottom:3px';
+      const msgSaved=isRealSavedName(x.contactName)?x.contactName:'';
       const phone=(x&&x.phoneNumber)?extractDigits(x.phoneNumber):((x&&x.jid&&x.jid.indexOf('@s.whatsapp.net')>0)?extractDigits(x.jid.replace('@s.whatsapp.net','')):'');
-      tag.textContent=isSavedMsg?cleanContactName(msgSaved):(phone?'+'+phone:(x.jid.endsWith('@g.us')?'Member':'Sender'));
+      tag.textContent=isRealSavedName(msgSaved)?cleanContactName(msgSaved):(phone?'+'+phone:'Member');
       d.appendChild(tag);
     }
 
@@ -1702,7 +1846,7 @@ function renderLiveChats(forceScroll){
       ?'font-size:10px;color:#a7f3d0;text-align:right;margin-top:4px;white-space:nowrap'
       :'font-size:10px;color:#9ca3af;text-align:right;margin-top:4px;white-space:nowrap';
     const timeStr=aairaFormatDateTime(Number(x.timestamp)||Date.now());
-    time.textContent=timeStr+(isOut?' ✓✓ Sent':'');
+    time.textContent=timeStr+(isOut?' ✓✓':'');
     d.appendChild(time);
 
     messages.appendChild(d);
@@ -2285,10 +2429,12 @@ app.get('/api/live-chat/stream',async(req,res)=>{
       names.set(x.jid,x.contactName.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim());
     }
   }
+  const pausedSet=await ensureWaPausedLoaded(owner);
   const cleaned=(b||[]).filter(x=>x&&x.text&&!x.isPlaceholder&&!String(x.id||'').startsWith('chat_')&&x.text!=='ℹ️ Message update'&&x.text!=='💬 (Chat synced)'&&x.jid!=='status@broadcast'&&x.jid!=='0@s.whatsapp.net'&&!String(x.jid||'').endsWith('@newsletter')&&!String(x.jid||'').endsWith('@broadcast')).map(x=>{
     const saved=names.get(x.jid)||(isRealSavedName(x.contactName)?x.contactName:'');
     return {
       ...x,
+      ...(pausedSet.has(x.jid)?{aiPaused:true}:{}),
       contactName:isRealSavedName(saved)?saved.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim():''
     };
   });
@@ -2315,6 +2461,21 @@ app.get('/api/live-chat/stream',async(req,res)=>{
   listeners.add(listener);
   const keepAlive=setInterval(()=>res.write(': keep-alive\n\n'),25000);
   req.on('close',()=>{clearInterval(keepAlive);listeners.delete(listener);if(!listeners.size)liveChatListeners.delete(owner)});
+});
+
+app.post('/api/live-chat/toggle-pause',requireWebLogin,async(req,res)=>{
+  try{
+    const owner=canonicalPhone(getWebSession(req).phone);
+    const jid=String(req.body.jid||'').replace(/:\d+@/,'@');
+    if(!/^(\d{8,20}@(s\.whatsapp\.net|lid)|[0-9_\-]+@g\.us)$/.test(jid)){
+      return res.status(400).json({error:'Contact address invalid.'});
+    }
+    const paused=!!req.body.paused;
+    await setWaChatPaused(owner,jid,paused);
+    res.json({success:true,jid,paused});
+  }catch(e){
+    res.status(500).json({error:'Failed to update chat pause state.'});
+  }
 });
 
 app.post('/api/live-chat/send',requireWebLogin,async(req,res)=>{
