@@ -99,7 +99,13 @@ function getWaMediaDescriptor(message) {
     return { kind: 'video', msgObj: m.documentMessage, mime: String(m.documentMessage.mimetype || 'video/mp4').split(';')[0] };
   }
   if (m.stickerMessage) {
-    return { kind: 'image', msgObj: m.stickerMessage, mime: String(m.stickerMessage.mimetype || 'image/webp').split(';')[0] };
+    return { kind: 'image', isSticker: true, msgObj: m.stickerMessage, mime: String(m.stickerMessage.mimetype || 'image/webp').split(';')[0] };
+  }
+  if (m.audioMessage) {
+    return { kind: 'audio', isPtt: !!m.audioMessage.ptt, msgObj: m.audioMessage, mime: String(m.audioMessage.mimetype || 'audio/ogg').split(';')[0] };
+  }
+  if (m.documentMessage) {
+    return { kind: 'document', fileName: String(m.documentMessage.fileName || 'file').slice(0, 120), msgObj: m.documentMessage, mime: String(m.documentMessage.mimetype || 'application/octet-stream').split(';')[0] };
   }
   return null;
 }
@@ -347,8 +353,13 @@ function publishLiveChat(owner,item){
     fromMe:!!item.fromMe,
     ...(item.hasPhoto?{hasPhoto:true}:{}),
     ...(item.hasVideo?{hasVideo:true}:{}),
+    ...(item.hasAudio?{hasAudio:true}:{}),
+    ...(item.hasDoc?{hasDoc:true}:{}),
+    ...(item.docName?{docName:String(item.docName).slice(0,120)}:{}),
+    ...(item.isSticker?{isSticker:true}:{}),
     ...(item.isViewOnce?{isViewOnce:true}:{}),
     ...(item.isDeleted?{isDeleted:true}:{}),
+    ...(item.editedFrom?{editedFrom:String(item.editedFrom).slice(0,2000)}:{}),
     timestamp:Number(item.timestamp)||Date.now(),
     isGroup
   };
@@ -359,8 +370,13 @@ function publishLiveChat(owner,item){
       let upd=false;
       if(entry.hasPhoto&&!existing.hasPhoto){existing.hasPhoto=true;upd=true;}
       if(entry.hasVideo&&!existing.hasVideo){existing.hasVideo=true;upd=true;}
+      if(entry.hasAudio&&!existing.hasAudio){existing.hasAudio=true;upd=true;}
+      if(entry.hasDoc&&!existing.hasDoc){existing.hasDoc=true;upd=true;}
+      if(entry.docName&&!existing.docName){existing.docName=entry.docName;upd=true;}
+      if(entry.isSticker&&!existing.isSticker){existing.isSticker=true;upd=true;}
       if(entry.isViewOnce&&!existing.isViewOnce){existing.isViewOnce=true;upd=true;}
       if(entry.isDeleted&&!existing.isDeleted){existing.isDeleted=true;existing.deletedAt=Date.now();upd=true;}
+      if(entry.editedFrom&&!existing.editedFrom){existing.editedFrom=entry.editedFrom;upd=true;}
       if(upd)scheduleSaveLiveChatBuffer(owner);
       return;
     }
@@ -406,6 +422,29 @@ function markWaMessageDeleted(owner, targetId, targetJid) {
     if (x.id === targetId && !x.isDeleted) {
       x.isDeleted = true;
       x.deletedAt = Date.now();
+      changed = true;
+    }
+  }
+  if (changed) {
+    scheduleSaveLiveChatBuffer(owner);
+    notifyLiveChatRefresh(owner, targetJid || '');
+  }
+  return changed;
+}
+
+function markWaMessageEdited(owner, targetId, targetJid, newText) {
+  if (!owner || !targetId) return false;
+  const cleanNew = String(newText || '').replace(/\u200B/g, '').trim();
+  if (!cleanNew) return false;
+  const b = liveChatBuffers.get(owner);
+  if (!b) return false;
+  let changed = false;
+  for (const x of b) {
+    if (x.id === targetId && x.text !== cleanNew) {
+      if (!x.editedFrom && x.text) x.editedFrom = x.text;
+      x.text = cleanNew.slice(0, 4000);
+      x.isEdited = true;
+      x.editedAt = Date.now();
       changed = true;
     }
   }
@@ -1038,9 +1077,9 @@ async function syncLiveChatHistory(forceRender){
       const newLen=d.items.length;
       const oldLast=liveChatItems[oldLen-1]?.id;
       const newLast=d.items[newLen-1]?.id;
-      const oldPhotoCnt=liveChatItems.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0);},0);
-      const newPhotoCnt=d.items.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0);},0);
-      if(forceRender||oldLen!==newLen||oldLast!==newLast||oldPhotoCnt!==newPhotoCnt||d.items.some(function(x,i){return x?.isDeleted!==liveChatItems[i]?.isDeleted||x?.chatDeleted!==liveChatItems[i]?.chatDeleted;})){
+      const oldPhotoCnt=liveChatItems.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0)+(x?.hasAudio?4:0)+(x?.hasDoc?8:0);},0);
+      const newPhotoCnt=d.items.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0)+(x?.hasAudio?4:0)+(x?.hasDoc?8:0);},0);
+      if(forceRender||oldLen!==newLen||oldLast!==newLast||oldPhotoCnt!==newPhotoCnt||d.items.some(function(x,i){return x?.isDeleted!==liveChatItems[i]?.isDeleted||x?.chatDeleted!==liveChatItems[i]?.chatDeleted||x?.text!==liveChatItems[i]?.text||x?.isEdited!==liveChatItems[i]?.isEdited;})){
         liveChatItems=d.items;
         if(liveChatItems.length>25000)liveChatItems=liveChatItems.slice(-25000);
         renderLiveChats();
@@ -1283,7 +1322,9 @@ function renderLiveChats(forceScroll){
     topRow.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:4px';
     const nameEl=document.createElement('b');
     nameEl.style.cssText='color:#eee;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
-    nameEl.textContent=(isGroup?'👥 ':'')+(lastItem?.chatDeleted?'🗑️ ':'')+displayName;
+    const waDelCnt=liveChatItems.filter(function(x){return x.jid===jid&&x.isDeleted;}).length;
+    const waChatDel=liveChatItems.some(function(x){return x.jid===jid&&x.chatDeleted;});
+    nameEl.textContent=(isGroup?'👥 ':'')+(waChatDel?'🗑️ ':'')+displayName+(waDelCnt?' ['+waDelCnt+' saved]':'');
     const timeEl=document.createElement('span');
     timeEl.style.cssText='font-size:10px;color:#9ca3af;white-space:nowrap';
     timeEl.textContent=timeStr;
@@ -1405,8 +1446,30 @@ function renderLiveChats(forceScroll){
     }
 
     const isWaVideo=!!(x.hasVideo||(x.text&&(x.text.indexOf('🎥 Video')===0||x.text.indexOf('👁️ View-Once Video')===0)));
-    const isWaPhoto=!isWaVideo&&!!(x.hasPhoto||(x.text&&(x.text.indexOf('🖼️ Image')===0||x.text.indexOf('🎭 Sticker')===0||x.text.indexOf('👁️ View-Once Photo')===0)));
-    if(isWaVideo&&x.id){
+    const isWaAudio=!isWaVideo&&!!(x.hasAudio||(x.text&&(x.text.indexOf('🎤 Voice message')===0||x.text.indexOf('🔊 Audio message')===0||x.text.indexOf('👁️ View-Once Voice')===0)));
+    const isWaDoc=!isWaVideo&&!isWaAudio&&!!(x.hasDoc||(x.text&&x.text.indexOf('📎 Document:')===0));
+    const isWaPhoto=!isWaVideo&&!isWaAudio&&!isWaDoc&&!!(x.hasPhoto||(x.text&&(x.text.indexOf('🖼️ Image')===0||x.text.indexOf('🎭 Sticker')===0||x.text.indexOf('👁️ View-Once Photo')===0)));
+    if(x.isEdited&&x.editedFrom){
+      const edB=document.createElement('div');
+      edB.style.cssText='font-size:10px;color:#fde68a;background:rgba(120,53,15,0.45);border:1px solid #f59e0b;border-radius:6px;padding:3px 7px;margin-bottom:5px';
+      edB.textContent='✏️ Edited — Pehle tha: '+x.editedFrom;
+      d.appendChild(edB);
+    }
+    if(isWaAudio&&x.id){
+      const auUrl='/api/live-chat/media/'+encodeURIComponent(x.id)+'?full=1'+(mediaRefreshTick?'&v='+mediaRefreshTick:'');
+      const auWrap=document.createElement('div');auWrap.style.cssText='margin:4px 0 6px';
+      const au=document.createElement('audio');au.controls=true;au.preload='metadata';au.src=auUrl;au.style.cssText='max-width:100%;height:34px;display:block';
+      auWrap.appendChild(au);
+      const adl=document.createElement('a');adl.href=auUrl;adl.download='whatsapp-audio.ogg';adl.textContent='⬇ Save Audio';adl.style.cssText='display:inline-block;margin-top:4px;font-size:11px;color:#6ee7b7;text-decoration:none;background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:6px;padding:2px 8px';
+      auWrap.appendChild(adl);
+      d.appendChild(auWrap);
+    }else if(isWaDoc&&x.id){
+      const docUrl='/api/live-chat/media/'+encodeURIComponent(x.id)+'?full=1';
+      const docName=x.docName||String(x.text||'').replace(/^📎 Document:\s*/,'')||'file';
+      const ddl=document.createElement('a');ddl.href=docUrl;ddl.download=docName;ddl.textContent='⬇ Save File: '+docName;
+      ddl.style.cssText='display:inline-block;margin:4px 0 6px;font-size:12px;color:#93c5fd;text-decoration:none;background:rgba(30,58,138,0.4);border:1px solid #3b82f6;border-radius:8px;padding:5px 10px';
+      d.appendChild(ddl);
+    }else if(isWaVideo&&x.id){
       const vidWrap=document.createElement('div');
       vidWrap.style.cssText='margin:4px 0 6px';
       const vid=document.createElement('video');
@@ -1796,7 +1859,7 @@ function renderTgChats(){
     const icon=t==='personal'?'👤 ':t==='channel'?(c.isMuted?'📢🔇 ':'📢🔔 '):'👥 ';
     const b=document.createElement('button');b.type='button';
     b.style.cssText='display:grid;gap:3px;width:100%;text-align:left;padding:10px 11px;margin:4px 0;background:'+(tgSelectedChatId===c.id?'rgba(16,185,129,0.16)':'rgba(16,16,20,0.85)')+';border:1px solid '+(tgSelectedChatId===c.id?'#10b981':'#444');
-    const st=document.createElement('strong');st.textContent=icon+(c.title||c.id);
+    const st=document.createElement('strong');st.textContent=icon+(c.chatDeleted?'🗑️ ':'')+(c.title||c.id)+(c.deletedCount?' ['+c.deletedCount+' saved]':'');
     const sm=document.createElement('small');sm.style.cssText='font-size:11px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';sm.textContent=c.lastMessage||'No messages';
     b.append(st,sm);b.onclick=()=>tgOpenChat(c.id,true);root.appendChild(b);
   });
@@ -1823,8 +1886,30 @@ function tgAppendBubble(m){
   }
   if(m.botReply){const tg=document.createElement('div');tg.className='bot-tag';tg.textContent='✦ AAIRA Bot';el.appendChild(tg);}
   const isTgVideo=!!(m.hasVideo||m.text==='🎥 Video'||m.text==='👁️ View-Once Video'||(m.text&&(m.text.indexOf('🎥 Video')===0||m.text.indexOf('👁️ View-Once Video')===0)));
-  const isTgPhoto=!isTgVideo&&!!(m.hasPhoto||m.text==='🖼️ Photo'||m.text==='👁️ View-Once Photo');
-  if(isTgVideo&&tgSelectedChatId&&m.id&&new RegExp('^[0-9]+$').test(String(m.id))){
+  const isTgAudio=!isTgVideo&&!!(m.hasAudio||m.text==='🎤 Voice message'||m.text==='🔊 Audio message'||m.text==='👁️ View-Once Voice');
+  const isTgDoc=!isTgVideo&&!isTgAudio&&!!(m.hasDoc||(m.text&&m.text.indexOf('📎 Document')===0));
+  const isTgPhoto=!isTgVideo&&!isTgAudio&&!isTgDoc&&!!(m.hasPhoto||m.isSticker||m.text==='🖼️ Photo'||m.text==='🎭 Sticker'||m.text==='👁️ View-Once Photo');
+  if(m.isEdited&&m.editedFrom){
+    const edB=document.createElement('div');
+    edB.style.cssText='font-size:10px;color:#fde68a;background:rgba(120,53,15,0.45);border:1px solid #f59e0b;border-radius:6px;padding:3px 7px;margin-bottom:5px';
+    edB.textContent='✏️ Edited — Pehle tha: '+m.editedFrom;
+    el.appendChild(edB);
+  }
+  if(isTgAudio&&tgSelectedChatId&&m.id&&new RegExp('^[0-9]+$').test(String(m.id))){
+    const url='/api/tg/telegram/media/'+encodeURIComponent(tgSelectedChatId)+'/'+encodeURIComponent(m.id);
+    const wrap=document.createElement('div');wrap.style.cssText='margin:4px 0 6px';
+    const au=document.createElement('audio');au.controls=true;au.preload='metadata';au.src=url;au.style.cssText='max-width:100%;height:34px;display:block';
+    wrap.appendChild(au);
+    const dl=document.createElement('a');dl.href=url;dl.download='telegram-audio.ogg';dl.textContent='⬇ Save Audio';dl.style.cssText='display:inline-block;margin-top:4px;font-size:11px;color:#6ee7b7;text-decoration:none;background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:6px;padding:2px 8px';
+    wrap.appendChild(dl);
+    el.appendChild(wrap);
+  }else if(isTgDoc&&tgSelectedChatId&&m.id&&new RegExp('^[0-9]+$').test(String(m.id))){
+    const url='/api/tg/telegram/media/'+encodeURIComponent(tgSelectedChatId)+'/'+encodeURIComponent(m.id);
+    const fn=m.docName||String(m.text||'').replace(/^📎 Document:\s*/,'')||'file';
+    const dl=document.createElement('a');dl.href=url;dl.download=fn;dl.textContent='⬇ Save File: '+fn;
+    dl.style.cssText='display:inline-block;margin:4px 0 6px;font-size:12px;color:#93c5fd;text-decoration:none;background:rgba(30,58,138,0.4);border:1px solid #3b82f6;border-radius:8px;padding:5px 10px';
+    el.appendChild(dl);
+  }else if(isTgVideo&&tgSelectedChatId&&m.id&&new RegExp('^[0-9]+$').test(String(m.id))){
     const url='/api/tg/telegram/media/'+encodeURIComponent(tgSelectedChatId)+'/'+encodeURIComponent(m.id);
     const wrap=document.createElement('div');wrap.style.cssText='margin:4px 0 6px';
     const vd=document.createElement('video');vd.className='chat-photo';vd.controls=true;vd.playsInline=true;vd.preload='metadata';vd.style.background='#000';vd.style.cursor='pointer';vd.src=url;
@@ -2156,7 +2241,7 @@ app.post('/api/live-chat/sync-chat',requireWebLogin,async(req,res)=>{
     const chatMsgs=buf
       .filter(x=>x&&!x.isPlaceholder&&x.id&&!String(x.id).startsWith('chat_')&&x.jid===jid)
       .sort((a,b)=>Number(a.timestamp||0)-Number(b.timestamp||0));
-    const photoItems=chatMsgs.filter(x=>x.hasPhoto||x.hasVideo||(x.text&&(x.text.startsWith('🖼️')||x.text.startsWith('🎭')||x.text.startsWith('🎥')||x.text.startsWith('👁️ View-Once'))));
+    const photoItems=chatMsgs.filter(x=>x.hasPhoto||x.hasVideo||x.hasAudio||x.hasDoc||(x.text&&(x.text.startsWith('🖼️')||x.text.startsWith('🎭')||x.text.startsWith('🎥')||x.text.startsWith('🎤')||x.text.startsWith('🔊')||x.text.startsWith('📎')||x.text.startsWith('👁️ View-Once'))));
     const mediaReqs=[];
     const resendKeys=[];
     for(const x of photoItems.slice(-15)){
@@ -3064,6 +3149,19 @@ async function startAccountBot(ownerPhone){
       }
     });
 
+    socket.ev.on('messages.delete',item=>{
+      if(!item)return;
+      if(item.all&&item.jid){
+        markWaChatDeleted(ownerPhone,item.jid);
+        return;
+      }
+      if(Array.isArray(item.keys)){
+        for(const k of item.keys){
+          if(k?.id)markWaMessageDeleted(ownerPhone,k.id,preferredContactJid(k.remoteJid,k.remoteJidAlt));
+        }
+      }
+    });
+
     socket.ev.on('messages.update',updates=>{
       for(const item of updates||[]){
         const k=item?.key,u=item?.update;
@@ -3074,6 +3172,12 @@ async function startAccountBot(ownerPhone){
           const targetId=u.message?.protocolMessage?.key?.id||k.id;
           const targetJid=preferredContactJid(k.remoteJid,k.remoteJidAlt);
           markWaMessageDeleted(ownerPhone,targetId,targetJid);
+          continue;
+        }
+        const editProto=u.message?.protocolMessage;
+        if(editProto&&(editProto.type===14||editProto.type==='MESSAGE_EDIT')&&editProto.editedMessage&&editProto.key?.id){
+          const newTxt=liveMessageText(editProto.editedMessage);
+          if(newTxt)markWaMessageEdited(ownerPhone,editProto.key.id,preferredContactJid(k.remoteJid,k.remoteJidAlt),newTxt);
         }
       }
     });
@@ -3103,20 +3207,24 @@ async function startAccountBot(ownerPhone){
         const histDesc=getWaMediaDescriptor(msg.message);
         const histHasPhoto=histDesc?.kind==='image';
         const histHasVideo=histDesc?.kind==='video';
+        const histHasAudio=histDesc?.kind==='audio';
+        const histHasDoc=histDesc?.kind==='document';
         const histViewOnce=isWaViewOnceMessage(msg.message);
-        if((histHasPhoto||histHasVideo)&&msg.key?.id){
+        if(histDesc&&msg.key?.id){
           storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
-          const thumb=extractWaThumbnailBuffer(histDesc.msgObj);
-          if(thumb){
-            cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,false,true);
+          if(histHasPhoto||histHasVideo){
+            const thumb=extractWaThumbnailBuffer(histDesc.msgObj);
+            if(thumb){
+              cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,false,true);
+            }
           }
-          if(histQueued<40){
+          if(histQueued<60){
             histQueued++;
             dlTasks.push(resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket).catch(()=>null));
           }
         }
-        const histLabel=(histViewOnce&&text==='🖼️ Image')?'👁️ View-Once Photo':(histViewOnce&&text==='🎥 Video'?'👁️ View-Once Video':text);
-        publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text:histLabel,hasPhoto:histHasPhoto,hasVideo:histHasVideo,isViewOnce:histViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        const histLabel=(histViewOnce&&text==='🖼️ Image')?'👁️ View-Once Photo':(histViewOnce&&text==='🎥 Video'?'👁️ View-Once Video':(histViewOnce&&histHasAudio?'👁️ View-Once Voice':text));
+        publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text:histLabel,hasPhoto:histHasPhoto,hasVideo:histHasVideo,hasAudio:histHasAudio,hasDoc:histHasDoc,docName:histDesc?.fileName,isSticker:histDesc?.isSticker,isViewOnce:histViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
       }
       if((messages||[]).length){
         notifyLiveChatRefresh(ownerPhone);
@@ -3143,17 +3251,26 @@ async function startAccountBot(ownerPhone){
           markWaMessageDeleted(ownerPhone,protoMsg.key.id,liveJid);
           continue;
         }
+        if(protoMsg&&(protoMsg.type===14||protoMsg.type==='MESSAGE_EDIT')&&protoMsg.editedMessage&&protoMsg.key?.id){
+          const editedText=liveMessageText(protoMsg.editedMessage);
+          if(editedText)markWaMessageEdited(ownerPhone,protoMsg.key.id,liveJid,editedText);
+          continue;
+        }
 
         const liveText=liveMessageText(msg.message).trim();
         const liveDesc=getWaMediaDescriptor(msg.message);
         const liveHasPhoto=liveDesc?.kind==='image';
         const liveHasVideo=liveDesc?.kind==='video';
+        const liveHasAudio=liveDesc?.kind==='audio';
+        const liveHasDoc=liveDesc?.kind==='document';
         const liveViewOnce=isWaViewOnceMessage(msg.message);
-        if((liveHasPhoto||liveHasVideo)&&msg.key?.id){
+        if(liveDesc&&msg.key?.id){
           storeRawWaMediaMsg(ownerPhone,msg.key.id,msg);
-          const thumb=extractWaThumbnailBuffer(liveDesc.msgObj);
-          if(thumb){
-            cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,false,true);
+          if(liveHasPhoto||liveHasVideo){
+            const thumb=extractWaThumbnailBuffer(liveDesc.msgObj);
+            if(thumb){
+              cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,false,true);
+            }
           }
           const dlPromise=resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket).catch(()=>null);
           const raceRes=await Promise.race([dlPromise,new Promise(r=>setTimeout(()=>r('timeout'),3000))]);
@@ -3161,8 +3278,8 @@ async function startAccountBot(ownerPhone){
             dlPromise.then(res=>{if(res&&!res.isThumb)notifyLiveChatRefresh(ownerPhone,liveJid);});
           }
         }
-        const savedLabel=(liveViewOnce&&(!liveText||liveText==='🖼️ Image'))?'👁️ View-Once Photo':(liveViewOnce&&liveText==='🎥 Video')?'👁️ View-Once Video':(liveText||(liveHasVideo?'🎥 Video':'🖼️ Image'));
-        if(liveText||liveHasPhoto||liveHasVideo)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:savedLabel,hasPhoto:liveHasPhoto,hasVideo:liveHasVideo,isViewOnce:liveViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        const savedLabel=(liveViewOnce&&(!liveText||liveText==='🖼️ Image'))?'👁️ View-Once Photo':(liveViewOnce&&liveText==='🎥 Video')?'👁️ View-Once Video':(liveViewOnce&&liveHasAudio?'👁️ View-Once Voice':(liveText||(liveHasVideo?'🎥 Video':(liveHasAudio?'🎤 Voice message':(liveHasDoc?'📎 Document: '+(liveDesc?.fileName||'file'):'🖼️ Image')))));
+        if(liveText||liveDesc)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:savedLabel,hasPhoto:liveHasPhoto,hasVideo:liveHasVideo,hasAudio:liveHasAudio,hasDoc:liveHasDoc,docName:liveDesc?.fileName,isSticker:liveDesc?.isSticker,isViewOnce:liveViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
         if(isNotify&&msg.key.fromMe){
           const sentId=String(msg.key.id||'');
           const pending=(waBotPendingSends.get(ownerPhone)||0)>0;
