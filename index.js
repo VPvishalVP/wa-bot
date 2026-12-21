@@ -475,6 +475,109 @@ function markWaChatDeleted(owner, targetJid) {
   return changed;
 }
 
+// Per-chat AI pause ("stop" / "start" by either sender or owner), persisted in account DB
+const waPausedChatSets = new Map();
+const waPausedChatLoaded = new Set();
+
+function parseAairaPauseCommand(text) {
+  const clean = String(text || '')
+    .replace(/\u200B/g, '')
+    .toLowerCase()
+    .replace(/[.!?,;:]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return null;
+  if (
+    clean === 'stop' ||
+    clean === '!stop' ||
+    clean === '/stop' ||
+    clean === '.stop' ||
+    clean === 'aaira stop' ||
+    clean === 'stop aaira'
+  ) return 'stop';
+  if (
+    clean === 'start' ||
+    clean === '!start' ||
+    clean === '/start' ||
+    clean === '.start' ||
+    clean === 'resume' ||
+    clean === '!resume' ||
+    clean === '/resume' ||
+    clean === 'aaira start' ||
+    clean === 'start aaira'
+  ) return 'start';
+  return null;
+}
+
+async function ensureWaPausedLoaded(owner) {
+  owner = canonicalPhone(owner);
+  if (!owner) return new Set();
+  if (waPausedChatLoaded.has(owner)) return waPausedChatSets.get(owner) || new Set();
+  const set = new Set();
+  try {
+    await initUserDb(owner);
+    const udb = getUserDb(owner);
+    const r = await udb.execute({
+      sql: "SELECT data FROM sessions WHERE session_id = ? AND key = 'paused_reply_chats'",
+      args: ['account_' + owner]
+    });
+    const raw = r.rows?.[0]?.data;
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        for (const j of arr) if (j) set.add(String(j));
+      }
+    }
+  } catch {}
+  waPausedChatSets.set(owner, set);
+  waPausedChatLoaded.add(owner);
+  return set;
+}
+
+async function saveWaPausedSet(owner, set) {
+  owner = canonicalPhone(owner);
+  try {
+    await initUserDb(owner);
+    const udb = getUserDb(owner);
+    await udb.execute({
+      sql: "INSERT INTO sessions (session_id, key, data) VALUES (?, 'paused_reply_chats', ?) ON CONFLICT(session_id, key) DO UPDATE SET data = excluded.data",
+      args: ['account_' + owner, JSON.stringify([...set])]
+    });
+  } catch (e) {
+    console.error('[WA PAUSE] Save failed:', e.message);
+  }
+}
+
+async function setWaChatPaused(owner, jid, paused) {
+  owner = canonicalPhone(owner);
+  const cleanJid = String(jid || '').replace(/:\d+@/, '@');
+  const resolved = lidToPhoneJid.get(cleanJid) || cleanJid;
+  if (!owner || !resolved) return false;
+  const set = await ensureWaPausedLoaded(owner);
+  const changed = paused ? !set.has(resolved) : (set.has(resolved) || set.has(cleanJid));
+  if (paused) {
+    set.add(resolved);
+    if (cleanJid !== resolved) set.add(cleanJid);
+  } else {
+    set.delete(resolved);
+    set.delete(cleanJid);
+  }
+  waPausedChatSets.set(owner, set);
+  if (changed) {
+    await saveWaPausedSet(owner, set);
+    notifyLiveChatRefresh(owner, resolved);
+  }
+  return changed;
+}
+
+async function isWaChatPaused(owner, jid) {
+  owner = canonicalPhone(owner);
+  const cleanJid = String(jid || '').replace(/:\d+@/, '@');
+  const resolved = lidToPhoneJid.get(cleanJid) || cleanJid;
+  const set = await ensureWaPausedLoaded(owner);
+  return set.has(resolved) || set.has(cleanJid);
+}
+
 const dashboardHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1079,7 +1182,7 @@ async function syncLiveChatHistory(forceRender){
       const newLast=d.items[newLen-1]?.id;
       const oldPhotoCnt=liveChatItems.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0)+(x?.hasAudio?4:0)+(x?.hasDoc?8:0);},0);
       const newPhotoCnt=d.items.reduce(function(n,x){return n+(x?.hasPhoto?1:0)+(x?.hasVideo?2:0)+(x?.hasAudio?4:0)+(x?.hasDoc?8:0);},0);
-      if(forceRender||oldLen!==newLen||oldLast!==newLast||oldPhotoCnt!==newPhotoCnt||d.items.some(function(x,i){return x?.isDeleted!==liveChatItems[i]?.isDeleted||x?.chatDeleted!==liveChatItems[i]?.chatDeleted||x?.text!==liveChatItems[i]?.text||x?.isEdited!==liveChatItems[i]?.isEdited;})){
+      if(forceRender||oldLen!==newLen||oldLast!==newLast||oldPhotoCnt!==newPhotoCnt||d.items.some(function(x,i){return x?.isDeleted!==liveChatItems[i]?.isDeleted||x?.chatDeleted!==liveChatItems[i]?.chatDeleted||x?.aiPaused!==liveChatItems[i]?.aiPaused||x?.text!==liveChatItems[i]?.text||x?.isEdited!==liveChatItems[i]?.isEdited;})){
         liveChatItems=d.items;
         if(liveChatItems.length>60000)liveChatItems=liveChatItems.slice(-60000);
         renderLiveChats();
@@ -1324,7 +1427,8 @@ function renderLiveChats(forceScroll){
     nameEl.style.cssText='color:#eee;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
     const waDelCnt=liveChatItems.filter(function(x){return x.jid===jid&&x.isDeleted;}).length;
     const waChatDel=liveChatItems.some(function(x){return x.jid===jid&&x.chatDeleted;});
-    nameEl.textContent=(isGroup?'👥 ':'')+(waChatDel?'🗑️ ':'')+displayName+(waDelCnt?' ['+waDelCnt+' saved]':'');
+    const waPaused=liveChatItems.some(function(x){return x.jid===jid&&x.aiPaused;});
+    nameEl.textContent=(isGroup?'👥 ':'')+(waPaused?'⏸️ ':'')+(waChatDel?'🗑️ ':'')+displayName+(waDelCnt?' ['+waDelCnt+' saved]':'')+(waPaused?' [STOP]':'');
     const timeEl=document.createElement('span');
     timeEl.style.cssText='font-size:10px;color:#9ca3af;white-space:nowrap';
     timeEl.textContent=timeStr;
@@ -1859,7 +1963,7 @@ function renderTgChats(){
     const icon=t==='personal'?'👤 ':t==='channel'?(c.isMuted?'📢🔇 ':'📢🔔 '):'👥 ';
     const b=document.createElement('button');b.type='button';
     b.style.cssText='display:grid;gap:3px;width:100%;text-align:left;padding:10px 11px;margin:4px 0;background:'+(tgSelectedChatId===c.id?'rgba(16,185,129,0.16)':'rgba(16,16,20,0.85)')+';border:1px solid '+(tgSelectedChatId===c.id?'#10b981':'#444');
-    const st=document.createElement('strong');st.textContent=icon+(c.chatDeleted?'🗑️ ':'')+(c.title||c.id)+(c.deletedCount?' ['+c.deletedCount+' saved]':'');
+    const st=document.createElement('strong');st.textContent=icon+(c.aiPaused?'⏸️ ':'')+(c.chatDeleted?'🗑️ ':'')+(c.title||c.id)+(c.deletedCount?' ['+c.deletedCount+' saved]':'')+(c.aiPaused?' [STOP]':'');
     const sm=document.createElement('small');sm.style.cssText='font-size:11px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';sm.textContent=c.lastMessage||'No messages';
     b.append(st,sm);b.onclick=()=>tgOpenChat(c.id,true);root.appendChild(b);
   });
@@ -2100,10 +2204,12 @@ app.get('/api/live-chat/history',requireWebLogin,async(req,res)=>{
         names.set(x.jid,x.contactName.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim());
       }
     }
+    const pausedSet=await ensureWaPausedLoaded(owner);
     const cleaned=(b||[]).filter(x=>x&&x.text&&x.text!=='ℹ️ Message update').map(x=>{
       const saved=names.get(x.jid)||(isRealSavedName(x.contactName)?x.contactName:'');
       return {
         ...x,
+        ...(pausedSet.has(x.jid)?{aiPaused:true}:{}),
         contactName:isRealSavedName(saved)?saved.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim():''
       };
     });
@@ -2174,6 +2280,9 @@ app.post('/api/live-chat/send',requireWebLogin,async(req,res)=>{
   let sent=null;
   try{
     sent=await socket.sendMessage(jid,{text});
+    const pauseCmd=parseAairaPauseCommand(text);
+    if(pauseCmd==='stop')await setWaChatPaused(owner,jid,true);
+    else if(pauseCmd==='start')await setWaChatPaused(owner,jid,false);
     const item={id:sent?.key?.id||require('crypto').randomUUID(),jid,text,fromMe:true,timestamp:Date.now()};
     publishLiveChat(owner,item);
     res.json({success:true,item});
@@ -3302,6 +3411,19 @@ async function startAccountBot(ownerPhone){
         }
         const savedLabel=(liveViewOnce&&(!liveText||liveText==='🖼️ Image'))?'👁️ View-Once Photo':(liveViewOnce&&liveText==='🎥 Video')?'👁️ View-Once Video':(liveViewOnce&&liveHasAudio?'👁️ View-Once Voice':(liveText||(liveHasVideo?'🎥 Video':(liveHasAudio?'🎤 Voice message':(liveHasDoc?'📎 Document: '+(liveDesc?.fileName||'file'):'🖼️ Image')))));
         if(liveText||liveDesc)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:savedLabel,hasPhoto:liveHasPhoto,hasVideo:liveHasVideo,hasAudio:liveHasAudio,hasDoc:liveHasDoc,docName:liveDesc?.fileName,isSticker:liveDesc?.isSticker,isViewOnce:liveViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        if(isNotify&&liveText){
+          const pauseCmd=parseAairaPauseCommand(liveText);
+          if(pauseCmd==='stop'){
+            await setWaChatPaused(ownerPhone,liveJid,true);
+            console.log(`[WA PAUSE] [${ownerPhone}] AAIRA paused for ${liveJid} (by ${msg.key.fromMe?'owner':'sender'})`);
+            continue;
+          }
+          if(pauseCmd==='start'){
+            await setWaChatPaused(ownerPhone,liveJid,false);
+            console.log(`[WA PAUSE] [${ownerPhone}] AAIRA resumed for ${liveJid} (by ${msg.key.fromMe?'owner':'sender'})`);
+            continue;
+          }
+        }
         if(isNotify&&msg.key.fromMe){
           const sentId=String(msg.key.id||'');
           const pending=(waBotPendingSends.get(ownerPhone)||0)>0;
@@ -3315,6 +3437,10 @@ async function startAccountBot(ownerPhone){
         if(isGroupMessage(msg)||msg.key?.participant)continue;
 
         const sender=liveJid;
+        if(await isWaChatPaused(ownerPhone,sender)){
+          console.log(`[WA PAUSE] [${ownerPhone}] Chat ${sender} is paused by 'stop'. Skipping reply.`);
+          continue;
+        }
         const isPersonalSender=sender.endsWith('@s.whatsapp.net')||(sender.endsWith('@lid')&&lidToPhoneJid.has(sender));
         if(!isPersonalSender)continue;
 
