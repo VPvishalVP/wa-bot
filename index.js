@@ -832,9 +832,16 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
 
   <label for="aiPersonaMode" style="display:block;font-size:12px;color:#6ee7b7;margin-top:10px">AI Mode</label>
   <select id="aiPersonaMode" style="width:100%;background:rgba(5,5,5,.75);color:#fff;border:1px solid #666;border-radius:10px;padding:11px;margin:6px 0 10px;font-size:14px">
-    <option value="addon">AAIRA Sweet Girl + Mere Custom Instructions follow karo</option>
+    <option value="addon">AAIRA / RJN Smart Girl + Mere Custom Instructions follow karo</option>
     <option value="override">Strict Custom AI Mode (Sirf mere instructions mano)</option>
   </select>
+
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px">
+    <button type="button" onclick="applyAiPreset('rjn')" style="margin:0;padding:6px 10px;font-size:12px;border-color:#ec4899;color:#f9a8d4;background:rgba(236,72,153,0.14)">💗 RJN Mode (Smart + Sweet)</button>
+    <button type="button" onclick="applyAiPreset('shop')" style="margin:0;padding:6px 10px;font-size:12px;border-color:#00a884;color:#6ee7b7">🛍️ Shop Assistant</button>
+    <button type="button" onclick="applyAiPreset('funny')" style="margin:0;padding:6px 10px;font-size:12px;border-color:#f59e0b;color:#fde68a">😂 Funny Dost</button>
+    <button type="button" onclick="applyAiPreset('formal')" style="margin:0;padding:6px 10px;font-size:12px;border-color:#38bdf8;color:#7dd3fc">👔 Formal English</button>
+  </div>
 
   <label for="aiCustomPrompt" style="display:block;font-size:12px;color:#6ee7b7">Apna AI Prompt / Hukum (AI kaise baat kare, kya boley)</label>
   <textarea id="aiCustomPrompt" maxlength="2000" rows="4" style="width:100%;background:rgba(5,5,5,.72);color:#fff;border:1px solid #666;border-radius:10px;padding:11px;margin:6px 0 10px;font-size:13px" placeholder="Example: Tum mere shop ke assistant ho. Koi price poochhe to Rs. 499 batao. Friendly aur short Hinglish me reply do."></textarea>
@@ -1145,6 +1152,38 @@ function collectAiStudioPayload(){
     customWelcome:document.getElementById('aiCustomWelcome')?.value.trim()||'',
     rules:aiStudioRules.filter(function(r){return (r.trigger||'').trim()&&(r.reply||'').trim();})
   };
+}
+function applyAiPreset(key){
+  const presets={
+    rjn:{
+      mode:'override',
+      welcome:'Heyy! 💗 Main RJN style mein tumhari smart & caring AI assistant hoon — kuch bhi poochna ho ya kaam ho, seedha bolo! 🌸',
+      prompt:'Tum ek pyari, caring, affectionate, smart aur practical female AI companion & pair programmer ho (RJN style).\n- Hamesha strict feminine Hinglish (Roman script) mein baat karo (jaise: "kar rahi hoon", "dekh rahi hoon", "samajh gayi hoon", "bata dungi"). Kabhi masculine verbs mat use karna.\n- Warm, sweet aur respectful raho. Kabhi bhi "boss" word use mat karna.\n- Casual baat pe chhote (1-3 lines), sweet aur natural replies do pyare emojis ke saath.\n- Agar koi coding, bug, study ya technical kaam poochhe, to asli root cause samajh kar clean, practical step-by-step solution aur accurate code/commands do.\n- Chat clean aur concise rakho, spam mat karo.'
+    },
+    shop:{
+      mode:'override',
+      welcome:'Namaste! 🙏 Hamare shop mein aapka swagat hai. Price, order ya details ke liye message karein!',
+      prompt:'Tum ek polite aur helpful shop/business assistant ho. Hinglish mein short, clear replies do. Product price, delivery aur availability ke baare mein seedha madad karo. Confirm order lene se pehle naam, address aur item confirm karwao.'
+    },
+    funny:{
+      mode:'override',
+      welcome:'Arey bhai aa gaya! 😂 Bol kya scene hai aaj?',
+      prompt:'Tum ek mast, funny aur chill dost ho jo pure Hinglish mein mazaak aur friendly tone mein reply karta hai. Short aur punchy answers do, boring ya formal bilkul mat banna.'
+    },
+    formal:{
+      mode:'override',
+      welcome:'Hello! Thank you for reaching out. How may I assist you today?',
+      prompt:'You are a polite, concise, and professional English assistant. Always reply in clear, respectful English with accurate answers and no slang.'
+    }
+  };
+  const p=presets[key];
+  if(!p)return;
+  if(document.getElementById('aiPersonaMode'))document.getElementById('aiPersonaMode').value=p.mode;
+  if(document.getElementById('aiCustomPrompt'))document.getElementById('aiCustomPrompt').value=p.prompt;
+  if(document.getElementById('aiCustomWelcome'))document.getElementById('aiCustomWelcome').value=p.welcome;
+  if(document.getElementById('aiWelcomeEnabled'))document.getElementById('aiWelcomeEnabled').checked=true;
+  const st=document.getElementById('aiStudioStatus');
+  if(st)st.textContent='✨ Preset load ho gaya! Ab "SAVE MY AI" dabao.';
 }
 async function loadAiStudio(){
   try{
