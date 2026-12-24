@@ -1290,9 +1290,21 @@ async function userLogout(){
   location.reload();
 }
 
-async function toggleBot(action){const r=await fetch('/toggle?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||d.botStatus||('Request failed ('+r.status+')'));refreshStatus()}
-async function toggleAuto(action){const r=await fetch('/auto-reply?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||d.autoReply||('Request failed ('+r.status+')'));refreshStatus()}
-async function toggleOfflineOnly(action){const r=await fetch('/offline-only?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||('Request failed ('+r.status+')'));refreshStatus()}
+function showAuthGate(){
+  try{if(typeof stopLiveChatPolling==='function')stopLiveChatPolling();}catch(_){}
+  try{if(typeof waPresPollTimer!=='undefined'&&waPresPollTimer){clearInterval(waPresPollTimer);waPresPollTimer=null;}}catch(_){}
+  try{if(typeof tgPresPollTimer!=='undefined'&&tgPresPollTimer){clearInterval(tgPresPollTimer);tgPresPollTimer=null;}}catch(_){}
+  try{if(typeof liveChatSource!=='undefined'&&liveChatSource){liveChatSource.close();liveChatSource=null;}}catch(_){}
+  try{if(typeof tgStreamSource!=='undefined'&&tgStreamSource){tgStreamSource.close();tgStreamSource=null;}}catch(_){}
+  const lp=document.getElementById('liveChatPanel');if(lp)lp.style.display='none';
+  const tp=document.getElementById('tgUserView');if(tp)tp.style.display='none';
+  const wrap=document.querySelector('.wrap');if(wrap)wrap.style.setProperty('display','none','important');
+  const welcome=document.getElementById('welcomeGate');if(welcome){welcome.style.setProperty('display','none','important');welcome.setAttribute('aria-hidden','true');}
+  const gate=document.getElementById('authGate');if(gate){gate.style.setProperty('display','flex','important');gate.style.setProperty('visibility','visible','important');gate.style.setProperty('opacity','1','important');gate.setAttribute('aria-hidden','false');gate.style.zIndex='2147483647';}
+}
+async function toggleBot(action){const r=await fetch('/toggle?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){showAuthGate();return;}alert(d.message||d.error||d.botStatus||('Request failed ('+r.status+')'));refreshStatus()}
+async function toggleAuto(action){const r=await fetch('/auto-reply?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){showAuthGate();return;}alert(d.message||d.error||d.autoReply||('Request failed ('+r.status+')'));refreshStatus()}
+async function toggleOfflineOnly(action){const r=await fetch('/offline-only?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){showAuthGate();return;}alert(d.message||d.error||d.offlineOnly||('Request failed ('+r.status+')'));refreshStatus()}
 
 refreshStatus();loadDisplayName();
 
@@ -1494,7 +1506,7 @@ async function syncLiveChatHistory(forceRender){
   isSyncingWaHistory=true;
   try{
     const r=await fetch('/api/live-chat/history?t='+Date.now(),{cache:'no-store'});
-    if(r.status===401){location.reload();return;}
+    if(r.status===401){showAuthGate();return;}
     if(!r.ok)return;
     const d=await r.json();
     const statusEl=document.getElementById('liveChatStatus');
@@ -1615,9 +1627,13 @@ function connectLiveChat(){
       }
     }catch(_){}
   });
+  let sseRefreshTimer=null;
   liveChatSource.addEventListener('refresh',function(){
-    mediaRefreshTick++;
-    syncLiveChatHistory(true);
+    if(sseRefreshTimer)return;
+    sseRefreshTimer=setTimeout(function(){
+      sseRefreshTimer=null;
+      syncLiveChatHistory(false);
+    },1500);
   });
 }
 
@@ -2553,7 +2569,33 @@ document.getElementById('tgPhotoFileInp').addEventListener('change',async functi
 </script>
 </body></html>`;
 
+const WEB_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const webSessions=new Map();
+async function loadWebSessionsFromDb(){
+  try{
+    const r=await db.execute({sql:"SELECT key, data FROM sessions WHERE session_id = 'aaira_web_sessions'",args:[]});
+    const now=Date.now();
+    for(const row of r.rows||[]){
+      try{
+        const s=JSON.parse(row.data||'{}');
+        if(row.key&&s.phone&&Number(s.expiresAt)>now){
+          webSessions.set(row.key,{phone:canonicalPhone(s.phone),expiresAt:Number(s.expiresAt)});
+        }
+      }catch(_){}
+    }
+    if(webSessions.size)console.log('[AUTH] Restored active dashboard sessions:',webSessions.size);
+  }catch(e){console.warn('[AUTH] Session restore failed:',e.message);}
+}
+function persistWebSession(token,session){
+  db.execute({
+    sql:"INSERT INTO sessions (session_id, key, data) VALUES ('aaira_web_sessions', ?, ?) ON CONFLICT(session_id, key) DO UPDATE SET data = excluded.data",
+    args:[token,JSON.stringify(session)]
+  }).catch(()=>{});
+}
+function deletePersistedWebSession(token){
+  if(!token)return;
+  db.execute({sql:"DELETE FROM sessions WHERE session_id = 'aaira_web_sessions' AND key = ?",args:[token]}).catch(()=>{});
+}
 function getWebSession(req){
   const token=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('aaira_session='))?.slice(14);
   const session=token&&webSessions.get(token);
@@ -2561,15 +2603,17 @@ function getWebSession(req){
     session.phone = canonicalPhone(session.phone);
     return session;
   }
-  if(token)webSessions.delete(token);
+  if(token){webSessions.delete(token);deletePersistedWebSession(token);}
   return null;
 }
 function requireWebLogin(req,res,next){if(!getWebSession(req))return res.status(401).json({error:'Please login first.'});next();}
 function createWebSession(phone,res){
   phone = canonicalPhone(phone);
   const token=require('crypto').randomBytes(32).toString('hex');
-  webSessions.set(token,{phone,expiresAt:Date.now()+86400000});
-  res.setHeader('Set-Cookie','aaira_session='+token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400');
+  const session={phone,expiresAt:Date.now()+WEB_SESSION_TTL_MS};
+  webSessions.set(token,session);
+  persistWebSession(token,session);
+  res.setHeader('Set-Cookie','aaira_session='+token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800');
 }
 
 app.post('/api/auth/register',async(req,res)=>{
@@ -2608,7 +2652,7 @@ app.post('/api/auth/login',async(req,res)=>{
 
 app.post('/api/auth/logout',(req,res)=>{
   const token=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('aaira_session='))?.slice(14);
-  if(token)webSessions.delete(token);
+  if(token){webSessions.delete(token);deletePersistedWebSession(token);}
   res.setHeader('Set-Cookie','aaira_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
   res.json({success:true,message:'Logged out successfully.'});
 });
@@ -2657,7 +2701,7 @@ app.post('/api/settings/display-name',requireWebLogin,async(req,res)=>{
   }
 });
 
-app.get('/', (req, res) => res.type('html').send(dashboardHtml));
+app.get('/', (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.type('html').send(dashboardHtml); });
 
 app.get('/api/live-chat/presence',requireWebLogin,async(req,res)=>{
   try{
@@ -4507,6 +4551,7 @@ server.listen(PORT,async ()=>{
   console.log(`Server is running on port ${PORT}`);
   try { await pruneWaMediaStorage(); } catch(e) { console.error('[STORAGE] Startup prune failed:', e.message); }
   try { await initDb(); } catch(e) { console.error('[DB] initDb failed:', e.message); }
+  try { await loadWebSessionsFromDb(); } catch(e) { console.error('[AUTH] restore failed:', e.message); }
   resumeRegisteredAccounts();
   setInterval(() => { pruneWaMediaStorage().catch(() => {}); }, 10 * 60 * 1000).unref();
 });
