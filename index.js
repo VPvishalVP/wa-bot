@@ -2099,9 +2099,9 @@ function renderLiveChats(forceScroll){
       vid.src='/api/live-chat/media/'+encodeURIComponent(x.id)+'?full=1'+(mediaRefreshTick?'&v='+mediaRefreshTick:'');
       vid.onerror=function(){
         const tries=Number(vid.dataset.retries||'0');
-        if(tries<3){
+        if(tries<1){
           vid.dataset.retries=String(tries+1);
-          setTimeout(function(){vid.src='/api/live-chat/media/'+encodeURIComponent(x.id)+'?full=1&r='+Date.now();vid.load();},tries===0?2000:5000);
+          setTimeout(function(){vid.src='/api/live-chat/media/'+encodeURIComponent(x.id)+'?full=1&r='+Date.now();vid.load();},2500);
           return;
         }
         vidWrap.remove();
@@ -2139,9 +2139,9 @@ function renderLiveChats(forceScroll){
       img.onclick=function(){openWaPhotoViewer(img.src,x.text);};
       img.onerror=function(){
         const tries=Number(img.dataset.retries||'0');
-        if(tries<2){
+        if(tries<1){
           img.dataset.retries=String(tries+1);
-          setTimeout(function(){img.src='/api/live-chat/media/'+encodeURIComponent(x.id)+'?r='+Date.now();},tries===0?1500:4000);
+          setTimeout(function(){img.src='/api/live-chat/media/'+encodeURIComponent(x.id)+'?r='+Date.now();},2000);
           return;
         }
         img.remove();
@@ -2902,9 +2902,14 @@ app.get('/api/live-chat/stream',async(req,res)=>{
       send('presence',{jid:item.jid,online:!!item.online,status:item.status||'offline',lastSeenAt:item.lastSeenAt||0,updatedAt:item.updatedAt||Date.now()});
       return;
     }
-    const saved=names.get(item.jid)||(isRealSavedName(item.contactName)?item.contactName:'');
+    const rJid=lidToPhoneJid.get(item.jid)||item.jid;
+    const saved=names.get(rJid)||names.get(item.jid)||(isRealSavedName(item.contactName)?item.contactName:'');
+    const rPhone=item.phoneNumber||(rJid.endsWith('@s.whatsapp.net')?rJid.split('@')[0]:'');
     const safeItem={
       ...item,
+      jid:rJid,
+      ...(rPhone?{phoneNumber:rPhone}:{}),
+      ...(pausedSet.has(rJid)||pausedSet.has(item.jid)?{aiPaused:true}:{}),
       contactName:isRealSavedName(saved)?saved.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim():''
     };
     send('message',safeItem);
@@ -3011,12 +3016,13 @@ app.get('/api/live-chat/media/:msgId',requireWebLogin,async(req,res)=>{
     const media=await resolveAndCacheWaMedia(owner,msgId,null,accountSockets.get(owner));
     if(!media||!media.buffer?.length||(wantFullOnly&&media.isThumb)){
       const logKey=`${owner}:${msgId}`;
+      const hasRaw=waRawMediaMsgs.has(logKey);
       if(!waLoggedMedia404.has(logKey)){
         waLoggedMedia404.add(logKey);
         if(waLoggedMedia404.size>500)waLoggedMedia404.clear();
-        console.warn('[LIVE CHAT] Media 404 owner=',owner,'msgId=',msgId,'hasRaw=',waRawMediaMsgs.has(logKey),'wantFull=',wantFullOnly);
+        console.warn('[LIVE CHAT] Media missing owner=',owner,'msgId=',msgId,'hasRaw=',hasRaw,'wantFull=',wantFullOnly);
       }
-      return res.status(404).json({error:'Media not found or still downloading.'});
+      return res.status(hasRaw?404:410).json({error:hasRaw?'Media still downloading.':'Old media not on server.',missing:!hasRaw});
     }
     return sendBufferWithRange(req,res,media.buffer,media.mime||'image/jpeg');
   }catch(e){
@@ -3837,6 +3843,17 @@ function runWaPresenceWorker(ownerPhone, socket) {
           st.subErrors++;
           if (st.subErrors <= 8) console.warn(`[WA PRESENCE] [${ownerPhone}] presenceSubscribe error for ${target}:`, err?.message || err);
         });
+        // WhatsApp 2025/2026 also routes presence over @lid; subscribe to mapped LID when available
+        if (target.endsWith('@s.whatsapp.net') && socket.signalRepository?.lidMapping?.getLIDForPN) {
+          socket.signalRepository.lidMapping.getLIDForPN(target).then((lid) => {
+            if (!lid) return;
+            const normLid = String(lid).replace(/:\d+@/, '@');
+            if (normLid.endsWith('@lid') && normLid !== selfLid) {
+              lidToPhoneJid.set(normLid, target);
+              socket.presenceSubscribe(normLid).catch(() => {});
+            }
+          }).catch(() => {});
+        }
         sent++;
         // First 25 fast (~450ms), then calm pacing (~950ms) so WhatsApp never rate-limits the account
         await new Promise(r => setTimeout(r, sent < 25 ? 450 : 950));
