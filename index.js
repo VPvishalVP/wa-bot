@@ -670,17 +670,24 @@ const dashboardHtml = `<!DOCTYPE html>
 <title>AAIRA | WhatsApp &amp; Telegram Assistant</title>
 <style>
 *{box-sizing:border-box}
+html,body{overflow-x:hidden}
 body{margin:0;min-height:100vh;color:#f4f4f4;font-family:Arial,sans-serif;
 background:linear-gradient(rgba(0,0,0,.30),rgba(0,0,0,.40)),url("/anime-bg.jpg") center center / cover no-repeat;background-color:#050505}
 body:has(#authGate:target) #welcomeGate{display:none!important}#authGate:target{display:flex!important;visibility:visible!important;opacity:1!important;z-index:2147483647!important}body:before{content:"";position:fixed;inset:0;pointer-events:none;
 background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.045) 50%,transparent 65%)}
-.wrap{display:none;width:min(940px,94%);margin:30px auto}
-header{text-align:center;padding:25px 10px}
+.wrap{display:none;width:min(960px,94%);margin:24px auto}
+header{text-align:center;padding:22px 10px 10px}
 .logo{font-size:38px;font-weight:900;letter-spacing:5px;text-shadow:0 0 18px #ddd}
 .subtitle{color:#aaa;letter-spacing:2px;margin-top:8px}
-.bot-switch-bar{display:flex;gap:10px;max-width:460px;margin:14px auto 8px}
-.bot-switch-btn{flex:1;padding:12px 14px;font-size:14px;border:1px solid #555;border-radius:12px;background:rgba(10,10,12,.72);color:#ddd}
+.bot-switch-bar{display:flex;gap:10px;max-width:620px;margin:14px auto 8px}
+.bot-switch-btn{flex:1 1 0;min-width:0;padding:12px 10px;font-size:13.5px;border:1px solid #555;border-radius:12px;background:rgba(10,10,12,.76);color:#ddd;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bot-switch-btn.active-platform{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7;box-shadow:0 0 14px rgba(16,185,129,0.25)}
+.bot-switch-btn.active-ai{background:rgba(236,72,153,0.22);border-color:#ec4899;color:#f9a8d4;box-shadow:0 0 14px rgba(236,72,153,0.25)}
+.ai-preset-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
+.ai-rule-card{border:1px solid #444;border-radius:10px;padding:10px;background:rgba(12,12,14,0.88);display:grid;gap:7px}
+.ai-rule-top{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ai-rule-top select,.ai-rule-top input{min-width:0}
+.ai-badge-shared{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;background:rgba(236,72,153,0.16);border:1px solid #ec4899;color:#f9a8d4}
 .tg-folder-btn{flex:1;padding:7px 9px;font-size:12px;margin:0}
 .tg-folder-btn.active-folder{background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7}
 .pw-wrap{display:flex;gap:8px;align-items:center;margin:8px 0 12px}
@@ -753,7 +760,36 @@ border:2px dashed #10b981;border-radius:14px;margin-top:14px;min-height:60px;bac
 .wa-photo-modal{position:fixed;inset:0;z-index:2147483500;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;padding:18px}
 .wa-photo-card{position:relative;width:min(760px,96%);background:rgba(12,12,14,.96);border:1px solid #555;border-radius:18px;padding:18px;text-align:center}
 .wa-photo-img{max-width:100%;max-height:72vh;border-radius:12px;border:1px solid #444;object-fit:contain;background:#000}
-@media(max-width:640px){.chat-layout{grid-template-columns:1fr;min-height:auto}.chat-contacts{max-height:220px}.chat-messages{max-height:380px}}
+@media(max-width:680px){
+  .wrap{width:100%;padding:0 10px;margin:8px auto 22px}
+  header{padding:14px 4px 8px}
+  .logo{font-size:26px;letter-spacing:3px}
+  .subtitle{font-size:10.5px;letter-spacing:1.2px;margin-top:4px}
+  .bot-switch-bar{max-width:100%;gap:6px;margin:12px auto 6px}
+  .bot-switch-btn{padding:10px 4px;font-size:11.5px;border-radius:10px;letter-spacing:0}
+  .panel{padding:14px;margin:10px 0;border-radius:14px}
+  h2{font-size:15px;letter-spacing:.7px;margin:0 0 10px}
+  .status{font-size:13px;gap:6px}
+  .pill{padding:5px 10px;font-size:11.5px}
+  .row{gap:6px}
+  .row button{padding:10px 8px;font-size:12.5px;min-width:0;margin:0}
+  input,textarea,select{padding:10px 11px;font-size:14px}
+  .code{font-size:24px;letter-spacing:4px;padding:12px}
+  .chat-layout{grid-template-columns:1fr;min-height:auto;gap:8px}
+  .chat-contacts{max-height:210px}
+  .chat-messages{max-height:54vh;padding:10px}
+  .bubble{max-width:90%;font-size:13.5px;padding:8px 11px}
+  .chat-photo{max-width:100%;max-height:260px}
+  .chat-compose{gap:6px;margin-top:8px}
+  .chat-compose button{padding:10px 11px;font-size:12.5px;margin:0}
+  .ai-preset-row button{flex:1 1 calc(50% - 4px);text-align:center;font-size:11.5px;padding:8px 6px}
+  .ai-rule-top{display:grid;grid-template-columns:1fr auto;gap:6px}
+  .ai-rule-top .ai-rule-trig{grid-column:1 / -1}
+  .ai-rule-top .ai-rule-ct{grid-column:1 / -1;width:100%!important}
+  .tg-folder-btn{font-size:11px;padding:7px 4px}
+  #waHeaderActions button{font-size:13px!important;padding:10px 8px}
+  .wa-photo-card{padding:12px}
+}
 pre{white-space:pre-wrap;color:#ddd;font-size:13px}
 footer{text-align:center;color:#777;padding:20px;font-size:12px}
 </style>
@@ -766,8 +802,9 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
   <div class="logo">AAIRA ✦</div>
   <div class="subtitle">VIHUHUHU KA OFFLINE ASSISTANT</div>
   <div class="bot-switch-bar">
-    <button type="button" id="userTabWa" class="bot-switch-btn active-platform" onclick="switchUserPlatform('wa')">💬 WHATSAPP BOT</button>
-    <button type="button" id="userTabTg" class="bot-switch-btn" onclick="switchUserPlatform('tg')">✈️ TELEGRAM BOT</button>
+    <button type="button" id="userTabWa" class="bot-switch-btn active-platform" onclick="switchUserPlatform('wa')">💬 WHATSAPP</button>
+    <button type="button" id="userTabTg" class="bot-switch-btn" onclick="switchUserPlatform('tg')">✈️ TELEGRAM</button>
+    <button type="button" id="userTabAi" class="bot-switch-btn" onclick="switchUserPlatform('ai')">🧠 AI STUDIO</button>
   </div>
   <div id="waHeaderActions" class="row" style="max-width:440px;margin:10px auto 6px">
     <button id="openLiveDashboard" onclick="openLiveDashboard()" style="flex:1;font-size:15px">💬 LIVE WHATSAPP</button>
@@ -826,57 +863,6 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
   <p id="nameMessage" class="note">Default: VIHUHUHU</p>
 </section>
 
-<section class="panel" id="aiStudioPanel" style="border-color:#00a884;box-shadow:0 0 22px rgba(0,168,132,0.14)">
-  <h2>🧠 MY AI STUDIO (Apna Custom AI &amp; Replies)</h2>
-  <p class="note" style="margin-top:-6px">Har user ka <b>alag personal AI</b>! Jo hukum yahan likhoge wahi AI bolega, aur niche ke Rules se koi specific message aane par <b>exact wahi reply</b> jayega.</p>
-
-  <label for="aiPersonaMode" style="display:block;font-size:12px;color:#6ee7b7;margin-top:10px">AI Mode</label>
-  <select id="aiPersonaMode" style="width:100%;background:rgba(5,5,5,.75);color:#fff;border:1px solid #666;border-radius:10px;padding:11px;margin:6px 0 10px;font-size:14px">
-    <option value="addon">AAIRA / RJN Smart Girl + Mere Custom Instructions follow karo</option>
-    <option value="override">Strict Custom AI Mode (Sirf mere instructions mano)</option>
-  </select>
-
-  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px">
-    <button type="button" onclick="applyAiPreset('rjn')" style="margin:0;padding:6px 10px;font-size:12px;border-color:#ec4899;color:#f9a8d4;background:rgba(236,72,153,0.14)">💗 RJN Mode (Smart + Sweet)</button>
-    <button type="button" onclick="applyAiPreset('shop')" style="margin:0;padding:6px 10px;font-size:12px;border-color:#00a884;color:#6ee7b7">🛍️ Shop Assistant</button>
-    <button type="button" onclick="applyAiPreset('funny')" style="margin:0;padding:6px 10px;font-size:12px;border-color:#f59e0b;color:#fde68a">😂 Funny Dost</button>
-    <button type="button" onclick="applyAiPreset('formal')" style="margin:0;padding:6px 10px;font-size:12px;border-color:#38bdf8;color:#7dd3fc">👔 Formal English</button>
-  </div>
-
-  <label for="aiCustomPrompt" style="display:block;font-size:12px;color:#6ee7b7">Apna AI Prompt / Hukum (AI kaise baat kare, kya boley)</label>
-  <textarea id="aiCustomPrompt" maxlength="2000" rows="4" style="width:100%;background:rgba(5,5,5,.72);color:#fff;border:1px solid #666;border-radius:10px;padding:11px;margin:6px 0 10px;font-size:13px" placeholder="Example: Tum mere shop ke assistant ho. Koi price poochhe to Rs. 499 batao. Friendly aur short Hinglish me reply do."></textarea>
-
-  <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
-    <input id="aiWelcomeEnabled" type="checkbox" checked style="width:auto;margin:0">
-    <span>First message pe Welcome Greeting bhejein</span>
-  </label>
-  <input id="aiCustomWelcome" maxlength="500" placeholder="Custom welcome message (khali chhodoge to default AAIRA welcome jayega, {name} use kar sakte ho)">
-
-  <div style="margin:12px 0;padding:12px;border:1px dashed #00a884;border-radius:12px;background:rgba(0,168,132,0.06)">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-      <b style="font-size:13px;color:#6ee7b7">⚡ Auto-Reply Rules (Jo bolo wahi reply jayega)</b>
-      <button type="button" onclick="addAiRuleRow()" style="margin:0;padding:6px 12px;font-size:12px;border-color:#00a884;color:#6ee7b7">+ ADD RULE</button>
-    </div>
-    <p class="note" style="margin:0 0 8px">Example: koi <b>hi</b> ya <b>price</b> bheje → exact tumhara reply jaye. Contact box khali = sab chats pe lagu.</p>
-    <div id="aiRulesList" style="display:flex;flex-direction:column;gap:8px"></div>
-  </div>
-
-  <div class="row">
-    <button type="button" onclick="saveAiStudio()" style="flex:2;background:rgba(0,168,132,0.22);border-color:#00a884;color:#6ee7b7">💾 SAVE MY AI</button>
-    <button type="button" onclick="syncAiStudioToTg()" style="flex:1;border-color:#38bdf8;color:#7dd3fc">⇄ SYNC TO TG</button>
-  </div>
-  <p id="aiStudioStatus" class="note" aria-live="polite" style="margin-top:8px"></p>
-
-  <div style="margin-top:12px;padding-top:12px;border-top:1px solid #333">
-    <b style="font-size:12px;color:#ddd">🧪 Live Test (Check karo tumhara AI kya bolega)</b>
-    <div style="display:flex;gap:8px;margin-top:6px">
-      <input id="aiTestInput" placeholder="Test message likhein (e.g. hi, price, kaun ho)" style="margin:0;flex:1" onkeydown="if(event.key==='Enter')testAiStudio()">
-      <button type="button" id="aiTestBtn" onclick="testAiStudio()" style="margin:0">TEST</button>
-    </div>
-    <div id="aiTestResult" class="note" style="margin-top:8px;padding:10px;border-radius:10px;background:rgba(5,5,5,0.65);border:1px solid #444;display:none;color:#f0fdf4;white-space:pre-wrap"></div>
-  </div>
-</section>
-
 <section id="aairaSupportModal" class="panel" style="display:none;position:fixed;z-index:2147483000;inset:0;margin:auto;width:min(460px,94%);height:max-content;max-height:90vh;overflow:auto;background:rgba(8,8,8,.96);box-shadow:0 0 30px #000">
   <h2>✨ AAIRA SUPPORT</h2>
   <p class="note">Apni problem ka message bhejein. Admin aapka message dekh sakega.</p>
@@ -898,6 +884,63 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
 Welcome message — First message from each sender
 AAIRA AI assistant smart replies</pre>
   <p class="note">Dashboard theme: Gothic Dark • Black & White • Silver glow</p>
+</section>
+</div>
+
+<div id="aiStudioView" style="display:none">
+<section class="panel" id="aiStudioPanel" style="border-color:#ec4899;box-shadow:0 0 24px rgba(236,72,153,0.16)">
+  <div class="status" style="margin-bottom:8px">
+    <h2 style="margin:0">🧠 MY AI STUDIO</h2>
+    <span class="ai-badge-shared">💬 WA + ✈️ TG SHARED</span>
+  </div>
+  <p class="note" style="margin-top:0">Ek hi jagah se <b>WhatsApp aur Telegram dono</b> ka personal AI aur custom replies set karo! Har user ka apna alag AI save hota hai — save karte hi dono bots pe update ho jata hai.</p>
+
+  <label for="aiPersonaMode" style="display:block;font-size:12px;color:#6ee7b7;margin-top:10px">AI Mode</label>
+  <select id="aiPersonaMode" style="width:100%;background:rgba(5,5,5,.75);color:#fff;border:1px solid #666;border-radius:10px;padding:11px;margin:6px 0 10px;font-size:14px">
+    <option value="addon">AAIRA / RJN Smart Girl + Mere Custom Instructions follow karo</option>
+    <option value="override">Strict Custom AI Mode (Sirf mere instructions mano)</option>
+  </select>
+
+  <label style="display:block;font-size:11.5px;color:#aaa;margin-top:4px">⚡ 1-Click AI Presets:</label>
+  <div class="ai-preset-row">
+    <button type="button" onclick="applyAiPreset('rjn')" style="margin:0;padding:7px 11px;font-size:12px;border-color:#ec4899;color:#f9a8d4;background:rgba(236,72,153,0.14)">💗 RJN Mode</button>
+    <button type="button" onclick="applyAiPreset('shop')" style="margin:0;padding:7px 11px;font-size:12px;border-color:#00a884;color:#6ee7b7">🛍️ Shop Assistant</button>
+    <button type="button" onclick="applyAiPreset('funny')" style="margin:0;padding:7px 11px;font-size:12px;border-color:#f59e0b;color:#fde68a">😂 Funny Dost</button>
+    <button type="button" onclick="applyAiPreset('formal')" style="margin:0;padding:7px 11px;font-size:12px;border-color:#38bdf8;color:#7dd3fc">👔 Formal English</button>
+  </div>
+
+  <label for="aiCustomPrompt" style="display:block;font-size:12px;color:#6ee7b7">Apna AI Prompt / Hukum (AI kaise baat kare, kya boley)</label>
+  <textarea id="aiCustomPrompt" maxlength="2000" rows="5" style="width:100%;background:rgba(5,5,5,.72);color:#fff;border:1px solid #666;border-radius:10px;padding:11px;margin:6px 0 10px;font-size:13px" placeholder="Example: Tum mere shop ke assistant ho. Koi price poochhe to Rs. 499 batao. Friendly aur short Hinglish me reply do."></textarea>
+
+  <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
+    <input id="aiWelcomeEnabled" type="checkbox" checked style="width:auto;margin:0">
+    <span>First message pe Welcome Greeting bhejein</span>
+  </label>
+  <input id="aiCustomWelcome" maxlength="500" placeholder="Custom welcome message (khali = default AAIRA, use {name})">
+
+  <div style="margin:12px 0;padding:12px;border:1px dashed #00a884;border-radius:12px;background:rgba(0,168,132,0.06)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+      <b style="font-size:13px;color:#6ee7b7">⚡ Auto-Reply Rules (Jo bolo wahi reply jayega)</b>
+      <button type="button" onclick="addAiRuleRow()" style="margin:0;padding:7px 12px;font-size:12px;border-color:#00a884;color:#6ee7b7">+ ADD RULE</button>
+    </div>
+    <p class="note" style="margin:0 0 8px">Example: koi <b>hi</b> ya <b>price</b> bheje → exact tumhara reply jaye. Contact box khali = sab chats pe lagu.</p>
+    <div id="aiRulesList" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+
+  <div class="row">
+    <button type="button" onclick="saveAiStudio()" style="flex:2;background:rgba(0,168,132,0.22);border-color:#00a884;color:#6ee7b7">💾 SAVE FOR WA + TG</button>
+    <button type="button" onclick="loadAiStudio()" style="flex:1">↻ RELOAD</button>
+  </div>
+  <p id="aiStudioStatus" class="note" aria-live="polite" style="margin-top:8px"></p>
+
+  <div style="margin-top:12px;padding-top:12px;border-top:1px solid #333">
+    <b style="font-size:12px;color:#ddd">🧪 Live Test (Check karo tumhara AI kya bolega)</b>
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <input id="aiTestInput" placeholder="Test message (e.g. hi, price, kaun ho)" style="margin:0;flex:1" onkeydown="if(event.key==='Enter')testAiStudio()">
+      <button type="button" id="aiTestBtn" onclick="testAiStudio()" style="margin:0;white-space:nowrap">TEST</button>
+    </div>
+    <div id="aiTestResult" class="note" style="margin-top:8px;padding:10px;border-radius:10px;background:rgba(5,5,5,0.65);border:1px solid #444;display:none;color:#f0fdf4;white-space:pre-wrap"></div>
+  </div>
 </section>
 </div>
 
@@ -1109,28 +1152,30 @@ function renderAiRules(){
   }
   aiStudioRules.forEach(function(rule,idx){
     const card=document.createElement('div');
-    card.style.cssText='border:1px solid #444;border-radius:10px;padding:9px;background:rgba(12,12,14,0.85);display:grid;gap:6px';
+    card.className='ai-rule-card';
     const top=document.createElement('div');
-    top.style.cssText='display:flex;gap:6px;flex-wrap:wrap;align-items:center';
+    top.className='ai-rule-top';
     const sel=document.createElement('select');
-    sel.style.cssText='background:#111;color:#fff;border:1px solid #555;border-radius:8px;padding:6px;font-size:12px';
+    sel.style.cssText='background:#111;color:#fff;border:1px solid #555;border-radius:8px;padding:7px;font-size:12px';
     [['contains','Contains'],['exact','Exact Match'],['startsWith','Starts With']].forEach(function(opt){
       const o=document.createElement('option');o.value=opt[0];o.textContent=opt[1];if((rule.matchType||'contains')===opt[0])o.selected=true;sel.appendChild(o);
     });
     sel.onchange=function(){aiStudioRules[idx].matchType=sel.value;};
     const trig=document.createElement('input');
+    trig.className='ai-rule-trig';
     trig.placeholder='Koi bheje (e.g. price)';trig.maxLength=100;trig.value=rule.trigger||'';
-    trig.style.cssText='margin:0;flex:1;min-width:120px;padding:7px 9px;font-size:12px';
+    trig.style.cssText='margin:0;flex:1;min-width:120px;padding:8px 9px;font-size:12.5px';
     trig.oninput=function(){aiStudioRules[idx].trigger=trig.value;};
     const ct=document.createElement('input');
-    ct.placeholder='Only number (optional)';ct.maxLength=40;ct.value=rule.contact||'';
-    ct.style.cssText='margin:0;width:140px;padding:7px 9px;font-size:12px';
+    ct.className='ai-rule-ct';
+    ct.placeholder='Only number / @user (optional)';ct.maxLength=40;ct.value=rule.contact||'';
+    ct.style.cssText='margin:0;width:155px;padding:8px 9px;font-size:12.5px';
     ct.oninput=function(){aiStudioRules[idx].contact=ct.value;};
     const del=document.createElement('button');
     del.type='button';del.textContent='🗑️';del.title='Delete rule';
-    del.style.cssText='margin:0;padding:6px 9px;font-size:12px;border-color:#ef4444;color:#fca5a5';
+    del.style.cssText='margin:0;padding:7px 10px;font-size:12px;border-color:#ef4444;color:#fca5a5';
     del.onclick=function(){aiStudioRules.splice(idx,1);renderAiRules();};
-    top.append(sel,trig,ct,del);
+    top.append(sel,del,trig,ct);
     const rep=document.createElement('textarea');
     rep.rows=2;rep.maxLength=1000;rep.placeholder='Exact reply jo bot bhejega (use {name} or {sender})';rep.value=rule.reply||'';
     rep.style.cssText='width:100%;background:#0a0a0c;color:#fff;border:1px solid #555;border-radius:8px;padding:8px;font-size:12px';
@@ -1201,7 +1246,7 @@ async function loadAiStudio(){
 }
 async function saveAiStudio(){
   const st=document.getElementById('aiStudioStatus');
-  if(st)st.textContent='⏳ Save ho raha hai...';
+  if(st)st.textContent='⏳ Save ho raha hai (WA + TG)...';
   try{
     const payload=collectAiStudioPayload();
     const r=await fetch('/api/settings/ai-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -1209,7 +1254,9 @@ async function saveAiStudio(){
     if(!r.ok){if(st)st.textContent='❌ '+(d.error||'Save failed');return;}
     aiStudioRules=Array.isArray(d.config?.rules)?d.config.rules:[];
     renderAiRules();
-    if(st)st.textContent='✅ Saved! Ab tumhara AI aur '+aiStudioRules.length+' custom rule live hain.';
+    if(st)st.textContent=d.tgSynced
+      ?'✅ WhatsApp + Telegram dono pe saved! ('+aiStudioRules.length+' rule live)'
+      :'✅ WhatsApp pe saved ('+aiStudioRules.length+' rule)! Telegram connect hone pe auto-sync ho jayega.';
   }catch(e){if(st)st.textContent='❌ Server error while saving.';}
 }
 async function syncAiStudioToTg(){
@@ -1580,6 +1627,7 @@ async function openLiveDashboard(){
   document.getElementById('mainHeader').style.display='none';
   document.getElementById('waMainCards').style.display='none';
   document.getElementById('tgUserView').style.display='none';
+  const av=document.getElementById('aiStudioView');if(av)av.style.display='none';
   document.getElementById('liveChatPanel').style.display='block';
   document.getElementById('liveChatPanel').scrollIntoView({behavior:'smooth',block:'start'});
   await syncLiveChatHistory();
@@ -1599,6 +1647,7 @@ function backToMainDashboard(){
   document.getElementById('liveChatPanel').style.display='none';
   document.getElementById('waMainCards').style.display='block';
   document.getElementById('tgUserView').style.display='none';
+  const av=document.getElementById('aiStudioView');if(av)av.style.display='none';
   window.scrollTo({top:0,behavior:'smooth'});
 }
 
@@ -2268,15 +2317,21 @@ syncLiveChatHistory();
 
 let activePlatform='wa',tgCachedChats=[],tgSelectedChatId=null,tgFolder='direct',tgStreamSource=null,tgReconnectTried=false;
 function switchUserPlatform(platform){
-  activePlatform=platform==='tg'?'tg':'wa';
-  const isTg=activePlatform==='tg';
-  document.getElementById('userTabWa').classList.toggle('active-platform',!isTg);
+  activePlatform=(platform==='tg'||platform==='ai')?platform:'wa';
+  const isWa=activePlatform==='wa',isTg=activePlatform==='tg',isAi=activePlatform==='ai';
+  document.getElementById('userTabWa').classList.toggle('active-platform',isWa);
   document.getElementById('userTabTg').classList.toggle('active-platform',isTg);
-  document.getElementById('waHeaderActions').style.display=isTg?'none':'flex';
-  document.getElementById('waMainCards').style.display=isTg?'none':'block';
+  const aiTab=document.getElementById('userTabAi');
+  if(aiTab)aiTab.classList.toggle('active-ai',isAi);
+  document.getElementById('waHeaderActions').style.display=isWa?'flex':'none';
+  document.getElementById('waMainCards').style.display=isWa?'block':'none';
   document.getElementById('liveChatPanel').style.display='none';
   document.getElementById('tgUserView').style.display=isTg?'block':'none';
-  if(isTg){tgRefreshStatus();}else{if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}backToMainDashboard();}
+  const aiView=document.getElementById('aiStudioView');
+  if(aiView)aiView.style.display=isAi?'block':'none';
+  if(isTg){tgRefreshStatus();}
+  else if(isAi){if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}loadAiStudio();}
+  else{if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}backToMainDashboard();}
 }
 async function tgApi(path,body){
   const r=await fetch('/api/tg'+path,{
@@ -2374,6 +2429,7 @@ async function tgDisconnectSession(){if(!confirm('Telegram account disconnect ka
 function openTgLiveDashboard(){
   document.getElementById('mainHeader').style.display='none';
   document.getElementById('tgMainCards').style.display='none';
+  const av=document.getElementById('aiStudioView');if(av)av.style.display='none';
   document.getElementById('tgLivePanel').style.display='block';
   tgLoadChats();
   tgConnectStream();
@@ -2689,7 +2745,18 @@ app.post('/api/settings/ai-config',requireWebLogin,async(req,res)=>{
   try{
     const session=getWebSession(req);
     const config=await saveWaCustomAiConfig(session.phone,req.body||{});
-    res.json({success:true,config,message:'Custom AI settings save ho gayi!'});
+    let tgSynced=false;
+    try{
+      const cookie=await ensureTgSsoCookie(session.phone,false);
+      const tgRes=await fetch(TG_BOT_USER_BASE+'/api/settings/ai-config',{
+        method:'POST',
+        headers:{'Content-Type':'application/json',cookie},
+        body:JSON.stringify(config),
+        signal:AbortSignal.timeout(8000)
+      });
+      tgSynced=tgRes.ok;
+    }catch(_){}
+    res.json({success:true,config,tgSynced,message:tgSynced?'WA + TG dono pe save ho gaya!':'WA pe save ho gaya!'});
   }catch(e){
     res.status(500).json({error:'AI config save nahi hua.'});
   }
