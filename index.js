@@ -1359,7 +1359,7 @@ async function toggleWaChatPause(jid,currentlyPaused){
   }catch(_){alert('Server error');}
 }
 let lastRenderedWaMsgSig='';
-let waOnlineJids=new Set(),waPresPollTimer=null,waPresOpen=false;
+let waOnlineJids=new Set(),waPresenceByJid=new Map(),waPresPollTimer=null,waPresOpen=false;
 let tgPresPollTimer=null,tgPresOpen=false;
 
 function formatPresAgo(ts){
@@ -1383,13 +1383,17 @@ async function loadWaPresence(refresh){
     const recent=Array.isArray(d.recentOffline)?d.recentOffline:[];
     const prevSig=[...waOnlineJids].sort().join(',');
     waOnlineJids=new Set(online.map(function(x){return x.jid;}));
+    waPresenceByJid=new Map();
+    online.forEach(function(u){waPresenceByJid.set(u.jid,{online:true,status:u.status||'online',updatedAt:u.updatedAt});});
+    recent.forEach(function(u){waPresenceByJid.set(u.jid,{online:false,status:'offline',lastSeenAt:u.lastSeenAt});});
     const nextSig=[...waOnlineJids].sort().join(',');
     const cnt=document.getElementById('waPresCount');
     if(cnt)cnt.textContent=String(online.length);
     const metaEl=document.getElementById('waPresMeta');
     if(metaEl&&typeof d.trackedCount==='number'){
       const sv=Number(d.savedCount||d.trackedCount||0);
-      metaEl.textContent='Tracking '+d.trackedCount+' / '+sv+' saved contacts • Privacy ON wale WA nahi bhejta';
+      const ev=Number(d.presenceEvents||0);
+      metaEl.textContent='Tracking '+d.trackedCount+' / '+sv+' saved • '+ev+' live events • Privacy ON wale WA nahi bhejta';
     }
     const body=document.getElementById('waPresenceBody');
     if(body){
@@ -1635,6 +1639,23 @@ function connectLiveChat(){
       syncLiveChatHistory(false);
     },1500);
   });
+  liveChatSource.addEventListener('presence',function(e){
+    try{
+      const p=JSON.parse(e.data);
+      if(!p||!p.jid)return;
+      if(p.online){
+        waOnlineJids.add(p.jid);
+        waPresenceByJid.set(p.jid,{online:true,status:p.status||'online',updatedAt:p.updatedAt||Date.now()});
+      }else{
+        waOnlineJids.delete(p.jid);
+        waPresenceByJid.set(p.jid,{online:false,status:'offline',lastSeenAt:p.lastSeenAt||Date.now()});
+      }
+      const cnt=document.getElementById('waPresCount');
+      if(cnt)cnt.textContent=String(waOnlineJids.size);
+      if(waPresOpen)loadWaPresence(false);
+      renderLiveChats(false);
+    }catch(_){}
+  });
 }
 
 function cleanContactName(name){
@@ -1857,9 +1878,15 @@ function renderLiveChats(forceScroll){
 
     const botRow=document.createElement('div');
     botRow.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:6px';
+    const livePr=waPresenceByJid.get(jid);
     const snippetEl=document.createElement('span');
-    snippetEl.style.cssText='font-size:12.5px;color:'+(fromBot?'#8696a0':'#aebac1')+';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
-    snippetEl.textContent=(fromBot?'✓✓ ':'')+snippet;
+    if(!isGroup&&livePr&&livePr.online&&(livePr.status==='composing'||livePr.status==='recording')){
+      snippetEl.style.cssText='font-size:12.5px;color:#00e5b0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
+      snippetEl.textContent=livePr.status==='composing'?'✍️ typing...':'🎤 recording...';
+    }else{
+      snippetEl.style.cssText='font-size:12.5px;color:'+(fromBot?'#8696a0':'#aebac1')+';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
+      snippetEl.textContent=(fromBot?'✓✓ ':'')+snippet;
+    }
     botRow.appendChild(snippetEl);
 
     const badges=document.createElement('span');
@@ -1918,8 +1945,23 @@ function renderLiveChats(forceScroll){
       titleEl.textContent=activeTitle;
       infoBox.appendChild(titleEl);
       const subEl=document.createElement('span');
-      subEl.style.cssText='font-size:11.5px;color:'+(activeIsPaused?'#fde68a':'#8696a0');
-      subEl.textContent=isGroup?'Group Chat':(activeIsPaused?'⏸️ AAIRA paused (send "start" to resume)':(isSavedActive&&activePhone?'+'+activePhone:'WhatsApp Chat'));
+      const activePr=waPresenceByJid.get(selectedLiveJid);
+      if(isGroup){
+        subEl.style.cssText='font-size:11.5px;color:#8696a0';
+        subEl.textContent='Group Chat';
+      }else if(activeIsPaused){
+        subEl.style.cssText='font-size:11.5px;color:#fde68a';
+        subEl.textContent='⏸️ AAIRA paused (send "start" to resume)';
+      }else if(activePr&&activePr.online){
+        subEl.style.cssText='font-size:11.5px;color:#00e5b0;font-weight:600';
+        subEl.textContent=activePr.status==='composing'?'✍️ typing...':(activePr.status==='recording'?'🎤 recording...':'🟢 online');
+      }else if(activePr&&activePr.lastSeenAt){
+        subEl.style.cssText='font-size:11.5px;color:#fde68a';
+        subEl.textContent='last seen '+formatPresAgo(activePr.lastSeenAt);
+      }else{
+        subEl.style.cssText='font-size:11.5px;color:#8696a0';
+        subEl.textContent=isSavedActive&&activePhone?'+'+activePhone:'WhatsApp Chat';
+      }
       infoBox.appendChild(subEl);
       left.appendChild(infoBox);
 
@@ -2737,6 +2779,7 @@ app.get('/api/live-chat/presence',requireWebLogin,async(req,res)=>{
     }
     online.sort((a,b)=>b.updatedAt-a.updatedAt);
     recentOffline.sort((a,b)=>b.lastSeenAt-a.lastSeenAt);
+    const stats=waPresenceStats.get(owner)||{events:0,lastEventAt:0,rawNodes:0,subErrors:0};
     res.json({
       success:true,
       online,
@@ -2744,6 +2787,10 @@ app.get('/api/live-chat/presence',requireWebLogin,async(req,res)=>{
       windowMinutes:5,
       trackedCount:subSet.size,
       savedCount:savedSet.size,
+      presenceEvents:stats.events,
+      lastPresenceEventAt:stats.lastEventAt,
+      rawPresenceNodes:stats.rawNodes,
+      subscribeErrors:stats.subErrors,
       now
     });
   }catch(e){
@@ -2836,6 +2883,10 @@ app.get('/api/live-chat/stream',async(req,res)=>{
   const listener=item=>{
     if(item&&item.__event==='refresh'){
       send('refresh',{jid:item.jid||''});
+      return;
+    }
+    if(item&&item.__event==='presence'){
+      send('presence',{jid:item.jid,online:!!item.online,status:item.status||'offline',lastSeenAt:item.lastSeenAt||0,updatedAt:item.updatedAt||Date.now()});
       return;
     }
     const saved=names.get(item.jid)||(isRealSavedName(item.contactName)?item.contactName:'');
@@ -3579,8 +3630,15 @@ const waPresenceWorkers = new Set();
 const waSavedContactsLoaded = new Set();
 const waContactsSaveTimers = new Map();
 const waPresenceRefreshTimers = new Map();
+const waPresenceStats = new Map();
 const MAX_WA_PRESENCE_CONTACTS = 250;
 const WA_PRESENCE_RESUB_MS = 10 * 60 * 1000;
+function getWaPresStats(ownerPhone) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  let s = waPresenceStats.get(ownerPhone);
+  if (!s) { s = { events: 0, lastEventAt: 0, rawNodes: 0, subErrors: 0 }; waPresenceStats.set(ownerPhone, s); }
+  return s;
+}
 
 async function ensureWaSavedContactsLoaded(ownerPhone) {
   ownerPhone = canonicalPhone(ownerPhone);
@@ -3701,13 +3759,20 @@ function recordWaContactPresence(ownerPhone, jid, p) {
   const lp = String(p?.lastKnownPresence || '');
   const now = Date.now();
   const isOnline = ['available', 'composing', 'recording'].includes(lp);
-  if (isOnline) {
-    map.set(resolved, { jid: resolved, online: true, status: lp, lastSeenAt: prev.lastSeenAt || 0, updatedAt: now });
-  } else {
-    const ls = p?.lastSeen ? Number(p.lastSeen) * 1000 : (prev.online ? now : (prev.lastSeenAt || now));
-    map.set(resolved, { jid: resolved, online: false, status: 'offline', lastSeenAt: ls, updatedAt: now });
-  }
+  const entry = isOnline
+    ? { jid: resolved, online: true, status: lp, lastSeenAt: prev.lastSeenAt || 0, updatedAt: now }
+    : { jid: resolved, online: false, status: 'offline', lastSeenAt: (p?.lastSeen ? Number(p.lastSeen) * 1000 : (prev.online ? now : (prev.lastSeenAt || now))), updatedAt: now };
+  map.set(resolved, entry);
   if (map.size > 1000) map.delete(map.keys().next().value);
+  const st = getWaPresStats(ownerPhone);
+  st.events++;
+  st.lastEventAt = now;
+  if (st.events <= 15) {
+    console.log(`[WA PRESENCE] [${ownerPhone}] Contact ${resolved} -> ${lp}${p?.lastSeen ? ' (lastSeen:' + p.lastSeen + ')' : ''}`);
+  }
+  for (const fn of liveChatListeners.get(ownerPhone) || []) {
+    try { fn({ __event: 'presence', ...entry }); } catch {}
+  }
 }
 
 function runWaPresenceWorker(ownerPhone, socket) {
@@ -3732,7 +3797,11 @@ function runWaPresenceWorker(ownerPhone, socket) {
         if (!subSet.has(target) && subSet.size >= MAX_WA_PRESENCE_CONTACTS) continue;
         subSet.add(target);
         lastAt.set(target, now);
-        socket.presenceSubscribe(target).catch(() => {});
+        socket.presenceSubscribe(target).catch((err) => {
+          const st = getWaPresStats(ownerPhone);
+          st.subErrors++;
+          if (st.subErrors <= 8) console.warn(`[WA PRESENCE] [${ownerPhone}] presenceSubscribe error for ${target}:`, err?.message || err);
+        });
         sent++;
         // First 25 fast (~450ms), then calm pacing (~950ms) so WhatsApp never rate-limits the account
         await new Promise(r => setTimeout(r, sent < 25 ? 450 : 950));
@@ -3893,6 +3962,7 @@ async function cleanupAccountRuntime(phone){
   waPresenceLastSubAt.delete(phone);
   waPresenceQueues.delete(phone);
   waPresenceWorkers.delete(phone);
+  waPresenceStats.delete(phone);
   waSavedContactsLoaded.delete(phone);
   const cSaveTimer=waContactsSaveTimers.get(phone);
   if(cSaveTimer){clearTimeout(cSaveTimer);waContactsSaveTimers.delete(phone);}
@@ -4014,6 +4084,42 @@ async function startAccountBot(ownerPhone){
           const myLid = socket.authState?.creds?.me?.lid;
           console.log('[WA] Connected and verified account',ownerPhone,'LID:',myLid||'none');
           subscribeOwnerPresence(ownerPhone, socket).catch(() => {});
+          // Resolve @lid -> real @s.whatsapp.net phone numbers in background so chats don't show "Unknown"
+          if (socket.signalRepository?.lidMapping?.getPNForLID) {
+            (async () => {
+              const buf = liveChatBuffers.get(ownerPhone) || [];
+              const lids = new Set();
+              for (const x of buf) { if (x?.jid && x.jid.endsWith('@lid') && !lidToPhoneJid.has(x.jid)) lids.add(x.jid); }
+              const nums = liveContactNumbers.get(ownerPhone) || new Map();
+              liveContactNumbers.set(ownerPhone, nums);
+              let resolvedCnt = 0;
+              for (const lid of lids) {
+                if (accountSockets.get(ownerPhone) !== socket) break;
+                try {
+                  const pn = await socket.signalRepository.lidMapping.getPNForLID(lid);
+                  if (pn) {
+                    const normPn = String(pn).replace(/:\d+@/, '@');
+                    if (normPn.endsWith('@s.whatsapp.net')) {
+                      lidToPhoneJid.set(lid, normPn);
+                      const digits = normPn.split('@')[0];
+                      nums.set(lid, digits);
+                      nums.set(normPn, digits);
+                      for (const x of buf) {
+                        if (x.jid === lid && !x.phoneNumber) x.phoneNumber = digits;
+                      }
+                      resolvedCnt++;
+                    }
+                  }
+                } catch (_) {}
+              }
+              if (resolvedCnt > 0) {
+                console.log(`[WA LID] [${ownerPhone}] Resolved ${resolvedCnt}/${lids.size} @lid chats to phone numbers`);
+                scheduleSaveWaContacts(ownerPhone);
+                scheduleSaveLiveChatBuffer(ownerPhone);
+                notifyLiveChatRefresh(ownerPhone);
+              }
+            })().catch(() => {});
+          }
           try {
             enqueueAllSavedWaContacts(ownerPhone, socket, false);
           } catch (_) {}
@@ -4082,6 +4188,18 @@ async function startAccountBot(ownerPhone){
         }
       }
     });
+
+    if (socket.ws && typeof socket.ws.on === 'function') {
+      const logRawNode = (kind) => (node) => {
+        const st = getWaPresStats(ownerPhone);
+        st.rawNodes++;
+        if (st.rawNodes <= 15) {
+          console.log(`[WA RAW ${kind}] [${ownerPhone}] from=${node?.attrs?.from || ''} type=${node?.attrs?.type || ''} last=${node?.attrs?.last || ''} participant=${node?.attrs?.participant || ''}`);
+        }
+      };
+      socket.ws.on('CB:presence', logRawNode('PRESENCE'));
+      socket.ws.on('CB:chatstate', logRawNode('CHATSTATE'));
+    }
 
     socket.ev.on('presence.update',({id,presences})=>{
       try{
