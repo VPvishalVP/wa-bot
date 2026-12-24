@@ -230,4 +230,49 @@ Core Identity & Tone (Strict Rules):
   return null;
 }
 
-module.exports = { getGroqReply, hasAIConfigured };
+async function callAIChat(messages, opts = {}) {
+  const available = getClients();
+  const freeCfg = getFreeModelConfig();
+  if (!available.length && !freeCfg) throw new Error('No AI API key configured');
+  const temperature = typeof opts.temperature === 'number' ? opts.temperature : 0.3;
+  const maxTokens = typeof opts.maxTokens === 'number' ? opts.maxTokens : 900;
+  let lastError;
+  if (freeCfg) {
+    for (const model of freeCfg.models) {
+      try {
+        const res = await fetch(freeCfg.endpoint, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${freeCfg.apiKey}`, 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(18000),
+          body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens })
+        });
+        const rawText = await res.text();
+        const data = parseCompletionPayload(rawText);
+        if (!res.ok || data?.error) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+        const reply = sanitizeModelReply(data?.choices?.[0]?.message?.content);
+        if (reply) return reply;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+  }
+  for (const { client } of available) {
+    for (const model of MODELS) {
+      try {
+        const response = await client.chat.completions.create({
+          model,
+          messages,
+          temperature,
+          max_tokens: maxTokens
+        });
+        const reply = sanitizeModelReply(response.choices?.[0]?.message?.content);
+        if (reply) return reply;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+  }
+  throw lastError || new Error('All AI models failed');
+}
+
+module.exports = { getGroqReply, hasAIConfigured, callAIChat };
