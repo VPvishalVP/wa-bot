@@ -560,6 +560,108 @@ async function isWaChatPaused(owner, jid) {
   return set.has(resolved) || set.has(cleanJid);
 }
 
+// Per-user custom AI persona, welcome greeting, and exact keyword auto-reply rules
+const waAiConfigCache = new Map();
+
+function sanitizeCustomAiConfig(raw = {}) {
+  const personaMode = raw.personaMode === 'override' ? 'override' : 'addon';
+  const customPrompt = String(raw.customPrompt || '').trim().slice(0, 2000);
+  const customWelcome = String(raw.customWelcome || '').trim().slice(0, 500);
+  const welcomeEnabled = raw.welcomeEnabled !== false;
+  const rawRules = Array.isArray(raw.rules) ? raw.rules.slice(0, 50) : [];
+  const rules = [];
+  for (const r of rawRules) {
+    if (!r || typeof r !== 'object') continue;
+    const trigger = String(r.trigger || '').trim().slice(0, 100);
+    const reply = String(r.reply || '').trim().slice(0, 1000);
+    if (!trigger || !reply) continue;
+    const matchType = ['exact', 'startsWith', 'contains'].includes(r.matchType) ? r.matchType : 'contains';
+    const contact = String(r.contact || '').replace(/\s+/g, '').slice(0, 40);
+    rules.push({
+      id: String(r.id || require('crypto').randomUUID()).slice(0, 40),
+      trigger,
+      reply,
+      matchType,
+      contact,
+      enabled: r.enabled !== false
+    });
+  }
+  return { personaMode, customPrompt, customWelcome, welcomeEnabled, rules };
+}
+
+function defaultCustomAiConfig() {
+  return { personaMode: 'addon', customPrompt: '', customWelcome: '', welcomeEnabled: true, rules: [] };
+}
+
+function matchCustomReplyRule(config, messageText, opts = {}) {
+  const rules = Array.isArray(config?.rules) ? config.rules : [];
+  const normMsg = String(messageText || '').replace(/\u200B/g, '').trim().toLowerCase();
+  if (!normMsg || !rules.length) return null;
+  const contactDigits = String(opts.phone || '').replace(/\D/g, '');
+  const contactHandle = String(opts.username || opts.jid || '').toLowerCase();
+  const displayName = String(opts.displayName || 'VIHUHUHU').trim() || 'VIHUHUHU';
+  const senderName = String(opts.senderName || 'dost').trim() || 'dost';
+
+  for (const rule of rules) {
+    if (!rule || rule.enabled === false) continue;
+    if (rule.contact) {
+      const f = String(rule.contact).toLowerCase().replace(/^@/, '');
+      const fDigits = f.replace(/\D/g, '');
+      const matchedContact =
+        (fDigits.length >= 7 && contactDigits.includes(fDigits)) ||
+        (f && contactHandle.includes(f));
+      if (!matchedContact) continue;
+    }
+    const trig = String(rule.trigger || '').trim().toLowerCase();
+    if (!trig) continue;
+    let matched = false;
+    if (rule.matchType === 'exact') matched = normMsg === trig;
+    else if (rule.matchType === 'startsWith') matched = normMsg.startsWith(trig);
+    else matched = normMsg.includes(trig);
+    if (matched) {
+      return String(rule.reply || '')
+        .replace(/\{name\}/gi, displayName)
+        .replace(/\{sender\}/gi, senderName)
+        .trim();
+    }
+  }
+  return null;
+}
+
+async function getWaCustomAiConfig(owner) {
+  owner = canonicalPhone(owner);
+  if (!owner) return defaultCustomAiConfig();
+  if (waAiConfigCache.has(owner)) return waAiConfigCache.get(owner);
+  let cfg = defaultCustomAiConfig();
+  try {
+    await initUserDb(owner);
+    const udb = getUserDb(owner);
+    const r = await udb.execute({
+      sql: "SELECT data FROM sessions WHERE session_id = ? AND key = 'custom_ai_config'",
+      args: ['account_' + owner]
+    });
+    const raw = r.rows?.[0]?.data;
+    if (raw) cfg = sanitizeCustomAiConfig(JSON.parse(raw));
+  } catch (e) {
+    console.warn('[AI STUDIO] Load failed:', e.message);
+  }
+  waAiConfigCache.set(owner, cfg);
+  return cfg;
+}
+
+async function saveWaCustomAiConfig(owner, raw) {
+  owner = canonicalPhone(owner);
+  const cfg = sanitizeCustomAiConfig(raw);
+  waAiConfigCache.set(owner, cfg);
+  await initUserDb(owner);
+  const udb = getUserDb(owner);
+  await udb.execute({
+    sql: "INSERT INTO sessions (session_id, key, data) VALUES (?, 'custom_ai_config', ?) ON CONFLICT(session_id, key) DO UPDATE SET data = excluded.data",
+    args: ['account_' + owner, JSON.stringify(cfg)]
+  });
+  return cfg;
+}
+
 const dashboardHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -722,6 +824,50 @@ footer{text-align:center;color:#777;padding:20px;font-size:12px}
   <input id="displayName" maxlength="40" placeholder="VIHUHUHU">
   <button onclick="saveDisplayName()" style="width:100%">SAVE GREETING NAME</button>
   <p id="nameMessage" class="note">Default: VIHUHUHU</p>
+</section>
+
+<section class="panel" id="aiStudioPanel" style="border-color:#00a884;box-shadow:0 0 22px rgba(0,168,132,0.14)">
+  <h2>🧠 MY AI STUDIO (Apna Custom AI &amp; Replies)</h2>
+  <p class="note" style="margin-top:-6px">Har user ka <b>alag personal AI</b>! Jo hukum yahan likhoge wahi AI bolega, aur niche ke Rules se koi specific message aane par <b>exact wahi reply</b> jayega.</p>
+
+  <label for="aiPersonaMode" style="display:block;font-size:12px;color:#6ee7b7;margin-top:10px">AI Mode</label>
+  <select id="aiPersonaMode" style="width:100%;background:rgba(5,5,5,.75);color:#fff;border:1px solid #666;border-radius:10px;padding:11px;margin:6px 0 10px;font-size:14px">
+    <option value="addon">AAIRA Sweet Girl + Mere Custom Instructions follow karo</option>
+    <option value="override">Strict Custom AI Mode (Sirf mere instructions mano)</option>
+  </select>
+
+  <label for="aiCustomPrompt" style="display:block;font-size:12px;color:#6ee7b7">Apna AI Prompt / Hukum (AI kaise baat kare, kya boley)</label>
+  <textarea id="aiCustomPrompt" maxlength="2000" rows="4" style="width:100%;background:rgba(5,5,5,.72);color:#fff;border:1px solid #666;border-radius:10px;padding:11px;margin:6px 0 10px;font-size:13px" placeholder="Example: Tum mere shop ke assistant ho. Koi price poochhe to Rs. 499 batao. Friendly aur short Hinglish me reply do."></textarea>
+
+  <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;cursor:pointer">
+    <input id="aiWelcomeEnabled" type="checkbox" checked style="width:auto;margin:0">
+    <span>First message pe Welcome Greeting bhejein</span>
+  </label>
+  <input id="aiCustomWelcome" maxlength="500" placeholder="Custom welcome message (khali chhodoge to default AAIRA welcome jayega, {name} use kar sakte ho)">
+
+  <div style="margin:12px 0;padding:12px;border:1px dashed #00a884;border-radius:12px;background:rgba(0,168,132,0.06)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+      <b style="font-size:13px;color:#6ee7b7">⚡ Auto-Reply Rules (Jo bolo wahi reply jayega)</b>
+      <button type="button" onclick="addAiRuleRow()" style="margin:0;padding:6px 12px;font-size:12px;border-color:#00a884;color:#6ee7b7">+ ADD RULE</button>
+    </div>
+    <p class="note" style="margin:0 0 8px">Example: koi <b>hi</b> ya <b>price</b> bheje → exact tumhara reply jaye. Contact box khali = sab chats pe lagu.</p>
+    <div id="aiRulesList" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+
+  <div class="row">
+    <button type="button" onclick="saveAiStudio()" style="flex:2;background:rgba(0,168,132,0.22);border-color:#00a884;color:#6ee7b7">💾 SAVE MY AI</button>
+    <button type="button" onclick="syncAiStudioToTg()" style="flex:1;border-color:#38bdf8;color:#7dd3fc">⇄ SYNC TO TG</button>
+  </div>
+  <p id="aiStudioStatus" class="note" aria-live="polite" style="margin-top:8px"></p>
+
+  <div style="margin-top:12px;padding-top:12px;border-top:1px solid #333">
+    <b style="font-size:12px;color:#ddd">🧪 Live Test (Check karo tumhara AI kya bolega)</b>
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <input id="aiTestInput" placeholder="Test message likhein (e.g. hi, price, kaun ho)" style="margin:0;flex:1" onkeydown="if(event.key==='Enter')testAiStudio()">
+      <button type="button" id="aiTestBtn" onclick="testAiStudio()" style="margin:0">TEST</button>
+    </div>
+    <div id="aiTestResult" class="note" style="margin-top:8px;padding:10px;border-radius:10px;background:rgba(5,5,5,0.65);border:1px solid #444;display:none;color:#f0fdf4;white-space:pre-wrap"></div>
+  </div>
 </section>
 
 <section id="aairaSupportModal" class="panel" style="display:none;position:fixed;z-index:2147483000;inset:0;margin:auto;width:min(460px,94%);height:max-content;max-height:90vh;overflow:auto;background:rgba(8,8,8,.96);box-shadow:0 0 30px #000">
@@ -923,6 +1069,7 @@ window.authAction=async function authAction(action){
       if(dashboard){dashboard.style.setProperty('display','block','important');dashboard.style.setProperty('visibility','visible','important')}
       if(typeof refreshStatus==='function')refreshStatus();
       if(typeof loadDisplayName==='function')loadDisplayName();
+      if(typeof loadAiStudio==='function')loadAiStudio();
     }
   }catch(e){msg.textContent='Network/server error: '+(e?.message||'request failed')+'. Internet check karke retry karein.'}
   finally{if(loginBtn)loginBtn.disabled=false;if(registerBtn)registerBtn.disabled=false}
@@ -941,6 +1088,117 @@ async function sendAairaSupportMessage(){const field=document.getElementById("aa
 
 async function loadDisplayName(){try{const r=await fetch('/api/settings/display-name');const d=await r.json();if(r.ok){document.getElementById('displayName').value=d.displayName||'VIHUHUHU';document.getElementById('nameMessage').textContent='Current greeting name: '+(d.displayName||'VIHUHUHU');}}catch(e){document.getElementById('nameMessage').textContent='Settings load nahi hui.'}}
 async function saveDisplayName(){const displayName=document.getElementById('displayName').value.trim();if(!displayName||displayName.length>40){document.getElementById('nameMessage').textContent='Naam 1-40 characters ka hona chahiye.';return}try{const r=await fetch('/api/settings/display-name',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({displayName})});const d=await r.json();document.getElementById('nameMessage').textContent=d.message||d.error||'Saved';if(r.ok)loadDisplayName();}catch(e){document.getElementById('nameMessage').textContent='Save failed.'}}
+
+// 🧠 MY AI STUDIO (per-user custom AI prompt, welcome message, keyword auto-reply rules)
+let aiStudioRules=[];
+function renderAiRules(){
+  const root=document.getElementById('aiRulesList');
+  if(!root)return;
+  root.replaceChildren();
+  if(!aiStudioRules.length){
+    const p=document.createElement('p');p.className='note';p.style.margin='0';
+    p.textContent='Abhi koi custom rule nahi hai. "+ ADD RULE" dabao aur apna jawab set karo!';
+    root.appendChild(p);return;
+  }
+  aiStudioRules.forEach(function(rule,idx){
+    const card=document.createElement('div');
+    card.style.cssText='border:1px solid #444;border-radius:10px;padding:9px;background:rgba(12,12,14,0.85);display:grid;gap:6px';
+    const top=document.createElement('div');
+    top.style.cssText='display:flex;gap:6px;flex-wrap:wrap;align-items:center';
+    const sel=document.createElement('select');
+    sel.style.cssText='background:#111;color:#fff;border:1px solid #555;border-radius:8px;padding:6px;font-size:12px';
+    [['contains','Contains'],['exact','Exact Match'],['startsWith','Starts With']].forEach(function(opt){
+      const o=document.createElement('option');o.value=opt[0];o.textContent=opt[1];if((rule.matchType||'contains')===opt[0])o.selected=true;sel.appendChild(o);
+    });
+    sel.onchange=function(){aiStudioRules[idx].matchType=sel.value;};
+    const trig=document.createElement('input');
+    trig.placeholder='Koi bheje (e.g. price)';trig.maxLength=100;trig.value=rule.trigger||'';
+    trig.style.cssText='margin:0;flex:1;min-width:120px;padding:7px 9px;font-size:12px';
+    trig.oninput=function(){aiStudioRules[idx].trigger=trig.value;};
+    const ct=document.createElement('input');
+    ct.placeholder='Only number (optional)';ct.maxLength=40;ct.value=rule.contact||'';
+    ct.style.cssText='margin:0;width:140px;padding:7px 9px;font-size:12px';
+    ct.oninput=function(){aiStudioRules[idx].contact=ct.value;};
+    const del=document.createElement('button');
+    del.type='button';del.textContent='🗑️';del.title='Delete rule';
+    del.style.cssText='margin:0;padding:6px 9px;font-size:12px;border-color:#ef4444;color:#fca5a5';
+    del.onclick=function(){aiStudioRules.splice(idx,1);renderAiRules();};
+    top.append(sel,trig,ct,del);
+    const rep=document.createElement('textarea');
+    rep.rows=2;rep.maxLength=1000;rep.placeholder='Exact reply jo bot bhejega (use {name} or {sender})';rep.value=rule.reply||'';
+    rep.style.cssText='width:100%;background:#0a0a0c;color:#fff;border:1px solid #555;border-radius:8px;padding:8px;font-size:12px';
+    rep.oninput=function(){aiStudioRules[idx].reply=rep.value;};
+    card.append(top,rep);
+    root.appendChild(card);
+  });
+}
+function addAiRuleRow(){
+  if(aiStudioRules.length>=50){alert('Max 50 rules allowed.');return;}
+  aiStudioRules.push({id:'r_'+Date.now(),trigger:'',reply:'',matchType:'contains',contact:'',enabled:true});
+  renderAiRules();
+}
+function collectAiStudioPayload(){
+  return {
+    personaMode:document.getElementById('aiPersonaMode')?.value==='override'?'override':'addon',
+    customPrompt:document.getElementById('aiCustomPrompt')?.value.trim()||'',
+    welcomeEnabled:document.getElementById('aiWelcomeEnabled')?.checked!==false,
+    customWelcome:document.getElementById('aiCustomWelcome')?.value.trim()||'',
+    rules:aiStudioRules.filter(function(r){return (r.trigger||'').trim()&&(r.reply||'').trim();})
+  };
+}
+async function loadAiStudio(){
+  try{
+    const r=await fetch('/api/settings/ai-config',{cache:'no-store'});
+    if(!r.ok)return;
+    const d=await r.json();
+    const c=d.config||{};
+    if(document.getElementById('aiPersonaMode'))document.getElementById('aiPersonaMode').value=c.personaMode==='override'?'override':'addon';
+    if(document.getElementById('aiCustomPrompt'))document.getElementById('aiCustomPrompt').value=c.customPrompt||'';
+    if(document.getElementById('aiWelcomeEnabled'))document.getElementById('aiWelcomeEnabled').checked=c.welcomeEnabled!==false;
+    if(document.getElementById('aiCustomWelcome'))document.getElementById('aiCustomWelcome').value=c.customWelcome||'';
+    aiStudioRules=Array.isArray(c.rules)?c.rules:[];
+    renderAiRules();
+  }catch(_){}
+}
+async function saveAiStudio(){
+  const st=document.getElementById('aiStudioStatus');
+  if(st)st.textContent='⏳ Save ho raha hai...';
+  try{
+    const payload=collectAiStudioPayload();
+    const r=await fetch('/api/settings/ai-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){if(st)st.textContent='❌ '+(d.error||'Save failed');return;}
+    aiStudioRules=Array.isArray(d.config?.rules)?d.config.rules:[];
+    renderAiRules();
+    if(st)st.textContent='✅ Saved! Ab tumhara AI aur '+aiStudioRules.length+' custom rule live hain.';
+  }catch(e){if(st)st.textContent='❌ Server error while saving.';}
+}
+async function syncAiStudioToTg(){
+  const st=document.getElementById('aiStudioStatus');
+  if(st)st.textContent='⏳ Telegram pe sync ho raha hai...';
+  try{
+    const payload=collectAiStudioPayload();
+    const r=await fetch('/api/tg/settings/ai-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){if(st)st.textContent='❌ Telegram sync fail: '+(d.error||'Check Telegram login');return;}
+    if(st)st.textContent='✅ WhatsApp aur Telegram dono pe same AI & Rules sync ho gaye!';
+  }catch(e){if(st)st.textContent='❌ Telegram sync error.';}
+}
+async function testAiStudio(){
+  const inp=document.getElementById('aiTestInput'),out=document.getElementById('aiTestResult'),btn=document.getElementById('aiTestBtn');
+  const text=(inp?.value||'').trim();
+  if(!text)return;
+  if(btn)btn.disabled=true;
+  if(out){out.style.display='block';out.textContent='⏳ AI soch rahi hai...';}
+  try{
+    const payload=collectAiStudioPayload();
+    const r=await fetch('/api/settings/ai-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,config:payload})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){if(out)out.textContent='❌ '+(d.error||'Test failed');return;}
+    if(out)out.textContent='['+(d.source||'AI')+'] '+d.reply;
+  }catch(e){if(out)out.textContent='❌ Test failed.';}
+  finally{if(btn)btn.disabled=false;}
+}
 
 let pairPollTimer = null;
 async function refreshStatus(){
@@ -1154,7 +1412,7 @@ async function toggleBot(action){const r=await fetch('/toggle?action='+action);c
 async function toggleAuto(action){const r=await fetch('/auto-reply?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||d.autoReply||('Request failed ('+r.status+')'));refreshStatus()}
 async function toggleOfflineOnly(action){const r=await fetch('/offline-only?action='+action);const d=await r.json().catch(()=>({}));if(r.status===401){location.reload();return;}alert(d.message||d.error||('Request failed ('+r.status+')'));refreshStatus()}
 
-refreshStatus();loadDisplayName();
+refreshStatus();loadDisplayName();loadAiStudio();
 
 let liveChatSource=null,liveChatItems=[],selectedLiveJid=null,lastRenderedLiveJid=null,livePollTimer=null,currentChatFilter='all',syncedChatJids=new Set(),mediaRefreshTick=0,isSendingWaReply=false;
 
@@ -2378,6 +2636,46 @@ app.post('/api/settings/display-name',requireWebLogin,async(req,res)=>{
   }
 });
 
+app.get('/api/settings/ai-config',requireWebLogin,async(req,res)=>{
+  try{
+    const session=getWebSession(req);
+    const config=await getWaCustomAiConfig(session.phone);
+    res.json({success:true,config});
+  }catch(e){
+    res.status(500).json({error:'AI config load nahi hua.'});
+  }
+});
+
+app.post('/api/settings/ai-config',requireWebLogin,async(req,res)=>{
+  try{
+    const session=getWebSession(req);
+    const config=await saveWaCustomAiConfig(session.phone,req.body||{});
+    res.json({success:true,config,message:'Custom AI settings save ho gayi!'});
+  }catch(e){
+    res.status(500).json({error:'AI config save nahi hua.'});
+  }
+});
+
+app.post('/api/settings/ai-test',requireWebLogin,async(req,res)=>{
+  try{
+    const session=getWebSession(req);
+    const msg=String(req.body.message||'').trim().slice(0,1000);
+    if(!msg)return res.status(400).json({error:'Test message likhein.'});
+    const displayName=String(await aairaAuth.getDisplayName(session.phone).catch(()=>'VIHUHUHU')).trim()||'VIHUHUHU';
+    const cfg=req.body.config?sanitizeCustomAiConfig(req.body.config):await getWaCustomAiConfig(session.phone);
+    const ruleReply=matchCustomReplyRule(cfg,msg,{displayName,senderName:'Test User',phone:'910000000000',jid:'test'});
+    if(ruleReply)return res.json({success:true,source:'Custom Rule',reply:ruleReply});
+    if(hasAIConfigured()){
+      const aiReply=await getGroqReply(msg,{displayName,customPrompt:cfg.customPrompt,personaMode:cfg.personaMode});
+      if(aiReply)return res.json({success:true,source:cfg.customPrompt?(cfg.personaMode==='override'?'Strict Custom AI':'Custom AI'):'Default AAIRA',reply:aiReply});
+    }
+    const bankReply=getChatReply(msg,{displayName});
+    res.json({success:true,source:'Saved Model',reply:bankReply||'Koi reply generate nahi hua.'});
+  }catch(e){
+    res.status(500).json({error:e.message||'Test failed.'});
+  }
+});
+
 app.get('/', (req, res) => res.type('html').send(dashboardHtml));
 
 app.get('/api/live-chat/history',requireWebLogin,async(req,res)=>{
@@ -2811,6 +3109,8 @@ async function proxyTgJson(req, res, tgPath, method = 'GET') {
 
 app.get('/api/tg/me', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/me', 'GET'));
 app.post('/api/tg/settings/display-name', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/settings/display-name', 'POST'));
+app.get('/api/tg/settings/ai-config', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/settings/ai-config', 'GET'));
+app.post('/api/tg/settings/ai-config', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/settings/ai-config', 'POST'));
 app.post('/api/tg/telegram/send-code', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/send-code', 'POST'));
 app.post('/api/tg/telegram/resend-code', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/resend-code', 'POST'));
 app.post('/api/tg/telegram/verify-code', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/verify-code', 'POST'));
@@ -3744,13 +4044,17 @@ async function startAccountBot(ownerPhone){
           }
         };
 
+        const customAiCfg=await getWaCustomAiConfig(ownerPhone);
         const greetingKey=ownerPhone+':'+sender;
         const lastGreetedAt=Number(greetedSenders.get(greetingKey)||0);
         const greetedRecently=(lastGreetedAt>0&&Date.now()-lastGreetedAt<WELCOME_COOLDOWN_MS)||hasRecentWaWelcomeGreeting(ownerPhone,sender,WELCOME_COOLDOWN_MS);
-        if(!greetedRecently){
+        if(customAiCfg.welcomeEnabled!==false&&!greetedRecently){
           greetedSenders.set(greetingKey,Date.now());
           if(greetedSenders.size>5000)greetedSenders.delete(greetedSenders.keys().next().value);
-          await send('*Heyy! 💗 Mai '+greetingName+' ♥️ KA OFFLINE ASSISTANT 😴✨ AI HU MERA NAME AAIRA HAI*');
+          const welcomeOut=customAiCfg.customWelcome
+            ?customAiCfg.customWelcome.replace(/\{name\}/gi,greetingName)
+            :'*Heyy! 💗 Mai '+greetingName+' ♥️ KA OFFLINE ASSISTANT 😴✨ AI HU MERA NAME AAIRA HAI*';
+          await send(welcomeOut);
           console.log(`[WA] Sent welcome greeting to ${sender} on account ${ownerPhone}`);
         }
 
@@ -3758,14 +4062,22 @@ async function startAccountBot(ownerPhone){
           console.log(`[WA] Auto-reply is turned OFF for account ${ownerPhone}. Skipping AI reply.`);
           continue;
         }
+        // Check user's exact custom keyword rules FIRST (obeys 100% verbatim!)
+        const senderDisplayName=liveContactNames.get(ownerPhone)?.get(sender)||msg.pushName||'dost';
+        const customRuleReply=matchCustomReplyRule(customAiCfg,textMessage,{
+          phone:phoneNum,
+          jid:sender,
+          displayName:greetingName,
+          senderName:senderDisplayName
+        });
         const aiSettings=await aairaAuth.getAISettings(ownerPhone);
         const contextKey=ownerPhone+':'+sender;
         const chatHistory=recentChatContexts.get(contextKey)||[];
-        let replyText=null;
+        let replyText=customRuleReply||null;
         let generatedByAI=false;
         let generatedBySavedModel=false;
         // AI is independent: runs via FreeModel/Groq while Saved Model is OFF.
-        if(aiSettings.groqAIEnabled&&hasAIConfigured()){
+        if(!replyText&&aiSettings.groqAIEnabled&&hasAIConfigured()){
           try{
             let imageDataUrl=null;
             if(incomingImage){
@@ -3777,7 +4089,7 @@ async function startAccountBot(ownerPhone){
                 }
               }catch(imageError){console.error('[GROQ] WhatsApp image download failed:',imageError.message);}
             }
-            replyText=await getGroqReply(textMessage,{history:chatHistory.slice(),displayName:greetingName,imageDataUrl});
+            replyText=await getGroqReply(textMessage,{history:chatHistory.slice(),displayName:greetingName,imageDataUrl,customPrompt:customAiCfg.customPrompt,personaMode:customAiCfg.personaMode});
             generatedByAI=!!replyText;
           }catch(e){console.error('[GROQ] AI reply failed:',e.message);}
         }
