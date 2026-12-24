@@ -885,8 +885,9 @@ AAIRA AI assistant smart replies</pre>
       <div id="waPresenceDrawer" class="wa-pres-drawer">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
           <b style="font-size:12px;color:#86efac">👥 Live Online / Offline (&lt;5m)</b>
-          <button type="button" onclick="loadWaPresence()" style="margin:0;padding:3px 8px;font-size:11px;border-radius:6px">↻</button>
+          <button type="button" onclick="loadWaPresence(true)" style="margin:0;padding:3px 8px;font-size:11px;border-radius:6px">↻</button>
         </div>
+        <div id="waPresMeta" class="note" style="font-size:10.5px;margin:0 0 6px;color:#94a3b8"></div>
         <div id="waPresenceBody"><p class="note" style="margin:4px 0">Loading presence...</p></div>
       </div>
       <div class="wa-search-wrap">
@@ -1359,11 +1360,11 @@ function toggleWaPresenceMenu(){
   waPresOpen=!waPresOpen;
   const el=document.getElementById('waPresenceDrawer');
   if(el)el.style.display=waPresOpen?'block':'none';
-  if(waPresOpen)loadWaPresence();
+  if(waPresOpen)loadWaPresence(false);
 }
-async function loadWaPresence(){
+async function loadWaPresence(refresh){
   try{
-    const r=await fetch('/api/live-chat/presence?t='+Date.now(),{cache:'no-store'});
+    const r=await fetch('/api/live-chat/presence'+(refresh?'?refresh=1&':'?')+'t='+Date.now(),{cache:'no-store'});
     if(!r.ok)return;
     const d=await r.json();
     const online=Array.isArray(d.online)?d.online:[];
@@ -1373,6 +1374,11 @@ async function loadWaPresence(){
     const nextSig=[...waOnlineJids].sort().join(',');
     const cnt=document.getElementById('waPresCount');
     if(cnt)cnt.textContent=String(online.length);
+    const metaEl=document.getElementById('waPresMeta');
+    if(metaEl&&typeof d.trackedCount==='number'){
+      const sv=Number(d.savedCount||d.trackedCount||0);
+      metaEl.textContent='Tracking '+d.trackedCount+' / '+sv+' saved contacts • Privacy ON wale WA nahi bhejta';
+    }
     const body=document.getElementById('waPresenceBody');
     if(body){
       body.replaceChildren();
@@ -1406,7 +1412,7 @@ function toggleTgPresenceMenu(){
   tgPresOpen=!tgPresOpen;
   const el=document.getElementById('tgPresenceDrawer');
   if(el)el.style.display=tgPresOpen?'block':'none';
-  if(tgPresOpen)loadTgPresence(true);
+  if(tgPresOpen)loadTgPresence(false);
 }
 async function loadTgPresence(refresh){
   try{
@@ -2650,30 +2656,46 @@ app.get('/', (req, res) => res.type('html').send(dashboardHtml));
 app.get('/api/live-chat/presence',requireWebLogin,async(req,res)=>{
   try{
     const owner=canonicalPhone(getWebSession(req).phone);
+    await ensureWaSavedContactsLoaded(owner);
+    const socket=accountSockets.get(owner);
+    if(req.query.refresh==='1'&&socket&&accountStatus.get(owner)==='Connected'){
+      enqueueAllSavedWaContacts(owner,socket,true);
+    }
     const pMap=waContactPresence.get(owner)||new Map();
     const names=liveContactNames.get(owner)||new Map();
     const nums=liveContactNumbers.get(owner)||new Map();
+    const subSet=waPresenceSubscribed.get(owner)||new Set();
+    const savedSet=getOwnerSavedPersonalJids(owner);
     const now=Date.now();
     const online=[],recentOffline=[];
     const WINDOW_MS=5*60*1000;
-    const STALE_ONLINE_MS=3*60*1000;
+    const STALE_ONLINE_MS=10*60*1000;
     for(const [jid,st] of pMap.entries()){
       if(!st||jid.endsWith('@g.us'))continue;
-      const phone=nums.get(jid)||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'');
-      const rawName=names.get(jid)||'';
-      const name=isRealSavedName(rawName)?rawName:(phone?'+'+phone:jid);
+      const resolved=lidToPhoneJid.get(jid)||jid;
+      const phone=nums.get(resolved)||nums.get(jid)||(resolved.endsWith('@s.whatsapp.net')?resolved.split('@')[0]:'');
+      const rawName=names.get(resolved)||names.get(jid)||'';
+      const name=isRealSavedName(rawName)?rawName:(phone?'+'+phone:resolved);
       if(st.online&&(now-st.updatedAt<=STALE_ONLINE_MS)){
-        online.push({jid,name,phone,status:st.status||'online',updatedAt:st.updatedAt});
+        online.push({jid:resolved,name,phone,status:st.status||'online',updatedAt:st.updatedAt});
       }else{
         const offAt=st.online?st.updatedAt:(st.lastSeenAt||st.updatedAt||0);
         if(offAt>0&&now-offAt<=WINDOW_MS){
-          recentOffline.push({jid,name,phone,status:'offline',lastSeenAt:offAt});
+          recentOffline.push({jid:resolved,name,phone,status:'offline',lastSeenAt:offAt});
         }
       }
     }
     online.sort((a,b)=>b.updatedAt-a.updatedAt);
     recentOffline.sort((a,b)=>b.lastSeenAt-a.lastSeenAt);
-    res.json({success:true,online,recentOffline,windowMinutes:5,now});
+    res.json({
+      success:true,
+      online,
+      recentOffline,
+      windowMinutes:5,
+      trackedCount:subSet.size,
+      savedCount:savedSet.size,
+      now
+    });
   }catch(e){
     res.status(500).json({error:'Presence load failed.'});
   }
@@ -3502,6 +3524,119 @@ const accountLockTimers = new Map();
 const waOwnerPresence = new Map();
 const waContactPresence = new Map();
 const waPresenceSubscribed = new Map();
+const waPresenceLastSubAt = new Map();
+const waPresenceQueues = new Map();
+const waPresenceWorkers = new Set();
+const waSavedContactsLoaded = new Set();
+const waContactsSaveTimers = new Map();
+const waPresenceRefreshTimers = new Map();
+const MAX_WA_PRESENCE_CONTACTS = 250;
+const WA_PRESENCE_RESUB_MS = 10 * 60 * 1000;
+
+async function ensureWaSavedContactsLoaded(ownerPhone) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  if (!ownerPhone || waSavedContactsLoaded.has(ownerPhone)) return;
+  waSavedContactsLoaded.add(ownerPhone);
+  try {
+    await initUserDb(ownerPhone);
+    const udb = getUserDb(ownerPhone);
+    const r = await udb.execute({
+      sql: "SELECT data FROM sessions WHERE session_id = ? AND key = 'saved_contacts_map'",
+      args: ['account_' + ownerPhone]
+    });
+    const raw = r.rows?.[0]?.data;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const names = liveContactNames.get(ownerPhone) || new Map();
+      const nums = liveContactNumbers.get(ownerPhone) || new Map();
+      if (parsed && typeof parsed === 'object') {
+        for (const [j, nm] of Object.entries(parsed.names || {})) {
+          if (j && nm && isRealSavedName(nm) && !names.has(j)) names.set(j, String(nm));
+        }
+        for (const [j, num] of Object.entries(parsed.numbers || {})) {
+          if (j && num && !nums.has(j)) nums.set(j, String(num));
+        }
+        for (const [lid, pn] of Object.entries(parsed.lids || {})) {
+          if (lid && pn && !lidToPhoneJid.has(lid)) lidToPhoneJid.set(lid, String(pn));
+        }
+      }
+      liveContactNames.set(ownerPhone, names);
+      liveContactNumbers.set(ownerPhone, nums);
+    }
+  } catch (e) {
+    console.warn('[WA CONTACTS] Load failed for', ownerPhone, e.message);
+  }
+}
+
+function scheduleSaveWaContacts(ownerPhone) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  if (!ownerPhone || waContactsSaveTimers.has(ownerPhone)) return;
+  const timer = setTimeout(async () => {
+    waContactsSaveTimers.delete(ownerPhone);
+    try {
+      const names = liveContactNames.get(ownerPhone);
+      const nums = liveContactNumbers.get(ownerPhone);
+      const namesObj = {};
+      if (names) {
+        let c = 0;
+        for (const [k, v] of names.entries()) {
+          if (k && v && !k.endsWith('@g.us') && isRealSavedName(v)) {
+            namesObj[k] = String(v).slice(0, 100);
+            if (++c >= 1500) break;
+          }
+        }
+      }
+      const numsObj = {};
+      if (nums) {
+        let c = 0;
+        for (const [k, v] of nums.entries()) {
+          if (k && v && !k.endsWith('@g.us')) {
+            numsObj[k] = String(v).slice(0, 20);
+            if (++c >= 1500) break;
+          }
+        }
+      }
+      const lidsObj = {};
+      let lc = 0;
+      for (const [k, v] of lidToPhoneJid.entries()) {
+        if (k && v) {
+          lidsObj[k] = v;
+          if (++lc >= 1500) break;
+        }
+      }
+      await initUserDb(ownerPhone);
+      const udb = getUserDb(ownerPhone);
+      await udb.execute({
+        sql: "INSERT INTO sessions (session_id, key, data) VALUES (?, 'saved_contacts_map', ?) ON CONFLICT(session_id, key) DO UPDATE SET data = excluded.data",
+        args: ['account_' + ownerPhone, JSON.stringify({ names: namesObj, numbers: numsObj, lids: lidsObj })]
+      });
+    } catch (e) {
+      console.warn('[WA CONTACTS] Save failed for', ownerPhone, e.message);
+    }
+  }, 5000);
+  if (timer.unref) timer.unref();
+  waContactsSaveTimers.set(ownerPhone, timer);
+}
+
+function getOwnerSavedPersonalJids(ownerPhone) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  const selfJid = `${ownerPhone}@s.whatsapp.net`;
+  const result = new Set();
+  const names = liveContactNames.get(ownerPhone);
+  const nums = liveContactNumbers.get(ownerPhone);
+  const addJid = (raw) => {
+    const j = String(raw || '').replace(/:\d+@/, '@');
+    const resolved = lidToPhoneJid.get(j) || j;
+    if (resolved && resolved.endsWith('@s.whatsapp.net') && resolved !== selfJid && resolved !== '0@s.whatsapp.net') {
+      result.add(resolved);
+    }
+  };
+  if (names) for (const j of names.keys()) addJid(j);
+  if (nums) for (const j of nums.keys()) addJid(j);
+  const buf = liveChatBuffers.get(ownerPhone) || [];
+  for (const x of buf) { if (x?.jid) addJid(x.jid); }
+  return result;
+}
 
 function recordWaContactPresence(ownerPhone, jid, p) {
   ownerPhone = canonicalPhone(ownerPhone);
@@ -3520,27 +3655,102 @@ function recordWaContactPresence(ownerPhone, jid, p) {
     const ls = p?.lastSeen ? Number(p.lastSeen) * 1000 : (prev.online ? now : (prev.lastSeenAt || now));
     map.set(resolved, { jid: resolved, online: false, status: 'offline', lastSeenAt: ls, updatedAt: now });
   }
-  if (map.size > 500) map.delete(map.keys().next().value);
+  if (map.size > 1000) map.delete(map.keys().next().value);
 }
 
-async function subscribeWaContactsPresence(ownerPhone, socket, jids) {
+function runWaPresenceWorker(ownerPhone, socket) {
+  if (waPresenceWorkers.has(ownerPhone)) return;
+  waPresenceWorkers.add(ownerPhone);
+  (async () => {
+    try {
+      let sent = 0;
+      while (accountSockets.get(ownerPhone) === socket && accountStatus.get(ownerPhone) === 'Connected') {
+        const q = waPresenceQueues.get(ownerPhone);
+        if (!q || !q.length) break;
+        const target = q.shift();
+        if (!target || target === `${ownerPhone}@s.whatsapp.net`) continue;
+        let subSet = waPresenceSubscribed.get(ownerPhone);
+        if (!subSet) { subSet = new Set(); waPresenceSubscribed.set(ownerPhone, subSet); }
+        let lastAt = waPresenceLastSubAt.get(ownerPhone);
+        if (!lastAt) { lastAt = new Map(); waPresenceLastSubAt.set(ownerPhone, lastAt); }
+        const now = Date.now();
+        if (lastAt.has(target) && now - lastAt.get(target) < WA_PRESENCE_RESUB_MS) continue;
+        if (!subSet.has(target) && subSet.size >= MAX_WA_PRESENCE_CONTACTS) continue;
+        subSet.add(target);
+        lastAt.set(target, now);
+        socket.presenceSubscribe(target).catch(() => {});
+        sent++;
+        // First 25 fast (~500ms), then calm pacing (~1.1s) so WhatsApp never rate-limits the account
+        await new Promise(r => setTimeout(r, sent < 25 ? 500 : 1100));
+      }
+    } finally {
+      waPresenceWorkers.delete(ownerPhone);
+    }
+  })().catch(() => {});
+}
+
+async function subscribeWaContactsPresence(ownerPhone, socket, jids, forceRefresh = false) {
   ownerPhone = canonicalPhone(ownerPhone);
   if (!ownerPhone || !socket || typeof socket.presenceSubscribe !== 'function') return;
-  let subSet = waPresenceSubscribed.get(ownerPhone);
-  if (!subSet) { subSet = new Set(); waPresenceSubscribed.set(ownerPhone, subSet); }
-  const todo = [];
+  let lastAt = waPresenceLastSubAt.get(ownerPhone);
+  if (!lastAt) { lastAt = new Map(); waPresenceLastSubAt.set(ownerPhone, lastAt); }
+  let q = waPresenceQueues.get(ownerPhone);
+  if (!q) { q = []; waPresenceQueues.set(ownerPhone, q); }
+  const qSet = new Set(q);
+  const now = Date.now();
+  const selfJid = `${ownerPhone}@s.whatsapp.net`;
   for (const raw of jids || []) {
     const j = String(raw || '').replace(/:\d+@/, '@');
-    const resolved = lidToPhoneJid.get(j) || j;
-    if (!resolved || !resolved.endsWith('@s.whatsapp.net') || resolved === `${ownerPhone}@s.whatsapp.net`) continue;
-    if (subSet.has(resolved) || subSet.size + todo.length >= 40) continue;
-    todo.push(resolved);
+    let resolved = lidToPhoneJid.get(j) || j;
+    if (resolved.endsWith('@lid') && socket.signalRepository?.lidMapping?.getPNForLID) {
+      try {
+        const pn = await socket.signalRepository.lidMapping.getPNForLID(resolved);
+        if (pn) {
+          const normPn = String(pn).replace(/:\d+@/, '@');
+          if (normPn.endsWith('@s.whatsapp.net')) {
+            lidToPhoneJid.set(resolved, normPn);
+            resolved = normPn;
+          }
+        }
+      } catch (_) {}
+    }
+    if (!resolved || !resolved.endsWith('@s.whatsapp.net') || resolved === selfJid || resolved === '0@s.whatsapp.net') continue;
+    if (qSet.has(resolved)) continue;
+    if (!forceRefresh && lastAt.has(resolved) && now - lastAt.get(resolved) < WA_PRESENCE_RESUB_MS) continue;
+    if (forceRefresh) lastAt.delete(resolved);
+    q.push(resolved);
+    qSet.add(resolved);
+    if (q.length >= MAX_WA_PRESENCE_CONTACTS) break;
   }
-  for (const target of todo) {
-    subSet.add(target);
-    socket.presenceSubscribe(target).catch(() => {});
-    await new Promise(r => setTimeout(r, 350));
+  if (q.length && accountStatus.get(ownerPhone) === 'Connected') {
+    runWaPresenceWorker(ownerPhone, socket);
   }
+}
+
+function enqueueAllSavedWaContacts(ownerPhone, socket, forceRefresh = false) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  if (!ownerPhone || !socket || accountStatus.get(ownerPhone) !== 'Connected') return;
+  const buf = liveChatBuffers.get(ownerPhone) || [];
+  const latestByJ = new Map();
+  for (const x of buf) {
+    if (!x?.jid) continue;
+    const resolved = lidToPhoneJid.get(x.jid) || x.jid;
+    if (!resolved.endsWith('@s.whatsapp.net')) continue;
+    const ts = Number(x.timestamp || 0);
+    if (ts > (latestByJ.get(resolved) || 0)) latestByJ.set(resolved, ts);
+  }
+  const savedSet = getOwnerSavedPersonalJids(ownerPhone);
+  const names = liveContactNames.get(ownerPhone) || new Map();
+  // Priority: 1) recently chatted contacts, 2) all saved named contacts, 3) any remaining known personal JIDs
+  const ordered = [...savedSet].sort((a, b) => {
+    const tA = latestByJ.get(a) || 0;
+    const tB = latestByJ.get(b) || 0;
+    if (tA !== tB) return tB - tA;
+    const sA = isRealSavedName(names.get(a)) ? 1 : 0;
+    const sB = isRealSavedName(names.get(b)) ? 1 : 0;
+    return sB - sA;
+  }).slice(0, MAX_WA_PRESENCE_CONTACTS);
+  if (ordered.length) subscribeWaContactsPresence(ownerPhone, socket, ordered, forceRefresh).catch(() => {});
 }
 const waOwnerManualActiveAt = new Map();
 const waBotSentMsgIds = new Map();
@@ -3619,6 +3829,14 @@ async function cleanupAccountRuntime(phone){
   waOwnerPresence.delete(phone);
   waContactPresence.delete(phone);
   waPresenceSubscribed.delete(phone);
+  waPresenceLastSubAt.delete(phone);
+  waPresenceQueues.delete(phone);
+  waPresenceWorkers.delete(phone);
+  waSavedContactsLoaded.delete(phone);
+  const cSaveTimer=waContactsSaveTimers.get(phone);
+  if(cSaveTimer){clearTimeout(cSaveTimer);waContactsSaveTimers.delete(phone);}
+  const pRefTimer=waPresenceRefreshTimers.get(phone);
+  if(pRefTimer){clearInterval(pRefTimer);waPresenceRefreshTimers.delete(phone);}
   waOwnerManualActiveAt.delete(phone);
   waBotSentMsgIds.delete(phone);
   waBotLastSendAt.delete(phone);
@@ -3659,6 +3877,7 @@ async function startAccountBot(ownerPhone){
       lock = await aairaAuth.claimWhatsAppSessionLock(ownerPhone, instanceToken, 120);
     }
     if(lock!==true && lock!=='claimed' && lock?.claimed!==true)throw new Error('WhatsApp account session lock could not be acquired');
+    await ensureWaSavedContactsLoaded(ownerPhone);
     try{
       const savedChats=await aairaAuth.loadLiveChatBuffer(ownerPhone);
       const cleanSaved=(savedChats||[]).filter(x=>x&&x.text&&!x.isPlaceholder&&!String(x.id||'').startsWith('chat_')&&x.text!=='💬 (Chat synced)'&&x.jid!=='status@broadcast'&&x.jid!=='0@s.whatsapp.net'&&!String(x.jid||'').endsWith('@newsletter')&&!String(x.jid||'').endsWith('@broadcast'));
@@ -3735,16 +3954,15 @@ async function startAccountBot(ownerPhone){
           console.log('[WA] Connected and verified account',ownerPhone,'LID:',myLid||'none');
           subscribeOwnerPresence(ownerPhone, socket).catch(() => {});
           try {
-            const buf = liveChatBuffers.get(ownerPhone) || [];
-            const latestByJ = new Map();
-            for (const x of buf) {
-              if (!x?.jid || !x.jid.endsWith('@s.whatsapp.net')) continue;
-              const prev = latestByJ.get(x.jid) || 0;
-              if ((Number(x.timestamp) || 0) > prev) latestByJ.set(x.jid, Number(x.timestamp) || 0);
-            }
-            const topJids = [...latestByJ.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(e => e[0]);
-            if (topJids.length) subscribeWaContactsPresence(ownerPhone, socket, topJids).catch(() => {});
+            enqueueAllSavedWaContacts(ownerPhone, socket, false);
           } catch (_) {}
+          const prevRefT = waPresenceRefreshTimers.get(ownerPhone);
+          if (prevRefT) clearInterval(prevRefT);
+          waPresenceRefreshTimers.set(ownerPhone, setInterval(() => {
+            if (accountSockets.get(ownerPhone) === socket && accountStatus.get(ownerPhone) === 'Connected') {
+              enqueueAllSavedWaContacts(ownerPhone, socket, false);
+            }
+          }, 5 * 60 * 1000));
           const prevPT = waPresenceTimers.get(ownerPhone);
           if (prevPT) clearInterval(prevPT);
           waPresenceTimers.set(ownerPhone, setInterval(() => {
@@ -3771,6 +3989,9 @@ async function startAccountBot(ownerPhone){
         if(lockTimer){clearInterval(lockTimer);accountLockTimers.delete(ownerPhone);}
         const presTimer=waPresenceTimers.get(ownerPhone);
         if(presTimer){clearInterval(presTimer);waPresenceTimers.delete(ownerPhone);}
+        const pRefTimer=waPresenceRefreshTimers.get(ownerPhone);
+        if(pRefTimer){clearInterval(pRefTimer);waPresenceRefreshTimers.delete(ownerPhone);}
+        waPresenceWorkers.delete(ownerPhone);
         waOwnerPresence.delete(ownerPhone);
         const statusCode=lastDisconnect?.error?.output?.statusCode;
         console.log('[WA] Closed account',ownerPhone,'statusCode:',statusCode,'reason:',lastDisconnect?.error?.message||lastDisconnect?.error);
@@ -3836,21 +4057,39 @@ async function startAccountBot(ownerPhone){
     });
 
     socket.ev.on('contacts.upsert',contacts=>{
+      const subBatch=[];
+      let savedAny=false;
       for(const contact of contacts||[]){
         const jid=contact.id||contact.jid;
         if(jid&&jid!=='status@broadcast'&&!jid.endsWith('@newsletter')&&!jid.endsWith('@broadcast')){
-          publishLiveChat(ownerPhone,{jid,contactName:contact.name||contact.notify||'',phoneNumber:contact.phoneNumber||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'')});
+          const cName=contact.name||contact.notify||'';
+          const cPhone=contact.phoneNumber||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'');
+          if(contact.lid&&cPhone)registerJidPair(contact.lid,cPhone+'@s.whatsapp.net');
+          publishLiveChat(ownerPhone,{jid,contactName:cName,phoneNumber:cPhone});
+          if(!jid.endsWith('@g.us'))subBatch.push(jid);
+          if(isRealSavedName(cName))savedAny=true;
         }
       }
+      if(savedAny)scheduleSaveWaContacts(ownerPhone);
+      if(subBatch.length)subscribeWaContactsPresence(ownerPhone,socket,subBatch).catch(()=>{});
     });
 
     socket.ev.on('contacts.update',updates=>{
+      const subBatch=[];
+      let savedAny=false;
       for(const contact of updates||[]){
         const jid=contact.id||contact.jid;
-        if(jid&&jid!=='status@broadcast'&&!jid.endsWith('@newsletter')&&!jid.endsWith('@broadcast')&&contact.name){
-          publishLiveChat(ownerPhone,{jid,contactName:contact.name,phoneNumber:contact.phoneNumber||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'')});
+        if(jid&&jid!=='status@broadcast'&&!jid.endsWith('@newsletter')&&!jid.endsWith('@broadcast')&&(contact.name||contact.notify)){
+          const cName=contact.name||contact.notify||'';
+          const cPhone=contact.phoneNumber||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'');
+          if(contact.lid&&cPhone)registerJidPair(contact.lid,cPhone+'@s.whatsapp.net');
+          publishLiveChat(ownerPhone,{jid,contactName:cName,phoneNumber:cPhone});
+          if(!jid.endsWith('@g.us'))subBatch.push(jid);
+          if(isRealSavedName(cName))savedAny=true;
         }
       }
+      if(savedAny)scheduleSaveWaContacts(ownerPhone);
+      if(subBatch.length)subscribeWaContactsPresence(ownerPhone,socket,subBatch).catch(()=>{});
     });
 
     socket.ev.on('chats.upsert',chats=>{
@@ -3957,6 +4196,10 @@ async function startAccountBot(ownerPhone){
         }
         const histLabel=(histViewOnce&&text==='🖼️ Image')?'👁️ View-Once Photo':(histViewOnce&&text==='🎥 Video'?'👁️ View-Once Video':(histViewOnce&&histHasAudio?'👁️ View-Once Voice':text));
         publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text:histLabel,hasPhoto:histHasPhoto,hasVideo:histHasVideo,hasAudio:histHasAudio,hasDoc:histHasDoc,docName:histDesc?.fileName,isSticker:histDesc?.isSticker,isViewOnce:histViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()},{silent:true});
+      }
+      if((contacts||[]).length||(chats||[]).length){
+        scheduleSaveWaContacts(ownerPhone);
+        enqueueAllSavedWaContacts(ownerPhone,socket,false);
       }
       if((messages||[]).length){
         notifyLiveChatRefresh(ownerPhone);
