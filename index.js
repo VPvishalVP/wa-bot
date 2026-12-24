@@ -80,8 +80,54 @@ function isWaViewOnceMessage(message) {
   );
 }
 
-const MAX_WA_MEDIA_BYTES = 25 * 1024 * 1024;
-const MAX_WA_RAM_CACHE_BYTES = 6 * 1024 * 1024;
+const MAX_WA_MEDIA_BYTES = 12 * 1024 * 1024;
+const MAX_WA_RAM_CACHE_BYTES = 4 * 1024 * 1024;
+const MAX_WA_MEDIA_DIR_BYTES = 240 * 1024 * 1024;
+const TARGET_WA_MEDIA_DIR_BYTES = 190 * 1024 * 1024;
+
+let waPruneRunning = false;
+async function pruneWaMediaStorage(maxBytes = MAX_WA_MEDIA_DIR_BYTES, targetBytes = TARGET_WA_MEDIA_DIR_BYTES) {
+  if (waPruneRunning) return { freedBytes: 0, deleted: 0 };
+  waPruneRunning = true;
+  try {
+    const pathMod = require('path');
+    const files = [];
+    let total = 0;
+    async function walk(dir) {
+      let entries = [];
+      try { entries = await fsPromises.readdir(dir, { withFileTypes: true }); } catch { return; }
+      for (const ent of entries) {
+        const full = pathMod.join(dir, ent.name);
+        if (ent.isDirectory()) {
+          await walk(full);
+        } else if (ent.isFile()) {
+          try {
+            const st = await fsPromises.stat(full);
+            total += st.size;
+            files.push({ full, size: st.size, mtimeMs: st.mtimeMs });
+          } catch {}
+        }
+      }
+    }
+    await walk(waMediaDir);
+    if (total <= maxBytes) return { totalBytes: total, freedBytes: 0, deleted: 0 };
+    files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    let freed = 0;
+    let deleted = 0;
+    for (const f of files) {
+      if (total - freed <= targetBytes) break;
+      try {
+        await fsPromises.unlink(f.full);
+        freed += f.size;
+        deleted++;
+      } catch {}
+    }
+    console.log(`[STORAGE] Pruned ${deleted} old WA media files, freed ${(freed / 1048576).toFixed(1)} MB (remaining ~${((total - freed) / 1048576).toFixed(1)} MB)`);
+    return { totalBytes: total - freed, freedBytes: freed, deleted };
+  } finally {
+    waPruneRunning = false;
+  }
+}
 
 function getWaMediaDescriptor(message) {
   const m = unwrapWaMessage(message);
@@ -1203,7 +1249,7 @@ function applyAiPreset(key){
     rjn:{
       mode:'override',
       welcome:'Heyy! 💗 Main RJN style mein tumhari smart & caring AI assistant hoon — kuch bhi poochna ho ya kaam ho, seedha bolo! 🌸',
-      prompt:'Tum ek pyari, caring, affectionate, smart aur practical female AI companion & pair programmer ho (RJN style).\n- Hamesha strict feminine Hinglish (Roman script) mein baat karo (jaise: "kar rahi hoon", "dekh rahi hoon", "samajh gayi hoon", "bata dungi"). Kabhi masculine verbs mat use karna.\n- Warm, sweet aur respectful raho. Kabhi bhi "boss" word use mat karna.\n- Casual baat pe chhote (1-3 lines), sweet aur natural replies do pyare emojis ke saath.\n- Agar koi coding, bug, study ya technical kaam poochhe, to asli root cause samajh kar clean, practical step-by-step solution aur accurate code/commands do.\n- Chat clean aur concise rakho, spam mat karo.'
+      prompt:'Tum ek pyari, caring, affectionate, smart aur practical female AI companion & pair programmer ho (RJN style).\\n- Hamesha strict feminine Hinglish (Roman script) mein baat karo (jaise: "kar rahi hoon", "dekh rahi hoon", "samajh gayi hoon", "bata dungi"). Kabhi masculine verbs mat use karna.\\n- Warm, sweet aur respectful raho. Kabhi bhi "boss" word use mat karna.\\n- Casual baat pe chhote (1-3 lines), sweet aur natural replies do pyare emojis ke saath.\\n- Agar koi coding, bug, study ya technical kaam poochhe, to asli root cause samajh kar clean, practical step-by-step solution aur accurate code/commands do.\\n- Chat clean aur concise rakho, spam mat karo.'
     },
     shop:{
       mode:'override',
@@ -4246,6 +4292,8 @@ async function resumeRegisteredAccounts(){
 
 server.listen(PORT,async ()=>{
   console.log(`Server is running on port ${PORT}`);
+  try { await pruneWaMediaStorage(); } catch(e) { console.error('[STORAGE] Startup prune failed:', e.message); }
   try { await initDb(); } catch(e) { console.error('[DB] initDb failed:', e.message); }
   resumeRegisteredAccounts();
+  setInterval(() => { pruneWaMediaStorage().catch(() => {}); }, 10 * 60 * 1000).unref();
 });
