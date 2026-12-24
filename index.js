@@ -305,6 +305,59 @@ async function resolveAndCacheWaMedia(owner, msgId, rawMsg, socket) {
   return null;
 }
 const liveChatSaveTimers = new Map();
+const liveChatTrimTimers = new Map();
+const liveChatIdMaps = new Map();
+function getLiveChatIdMap(owner) {
+  let map = liveChatIdMaps.get(owner);
+  if (!map) {
+    map = new Map();
+    const buf = liveChatBuffers.get(owner) || [];
+    for (const x of buf) {
+      if (x && x.id) map.set(x.id, x);
+    }
+    liveChatIdMaps.set(owner, map);
+  }
+  return map;
+}
+function trimLiveChatBufferNow(owner) {
+  let b = liveChatBuffers.get(owner);
+  if (!b || !b.length) return;
+  const counts = new Map();
+  const latestByJid = new Map();
+  for (let i = b.length - 1; i >= 0; i--) {
+    const x = b[i];
+    if (!x?.jid) continue;
+    const prev = latestByJid.get(x.jid) || 0;
+    if ((Number(x.timestamp) || 0) > prev) latestByJid.set(x.jid, Number(x.timestamp) || 0);
+  }
+  const keepJids = new Set([...latestByJid.entries()].sort((a, c) => c[1] - a[1]).slice(0, 2500).map(e => e[0]));
+  const keptRev = [];
+  for (let i = b.length - 1; i >= 0; i--) {
+    const x = b[i];
+    if (!x?.jid || !keepJids.has(x.jid)) continue;
+    const cnt = counts.get(x.jid) || 0;
+    if (cnt >= 1500) continue;
+    counts.set(x.jid, cnt + 1);
+    keptRev.push(x);
+    if (keptRev.length >= 60000) break;
+  }
+  keptRev.reverse();
+  if (keptRev.length !== b.length) {
+    liveChatBuffers.set(owner, keptRev);
+    const idMap = new Map();
+    for (const x of keptRev) { if (x?.id) idMap.set(x.id, x); }
+    liveChatIdMaps.set(owner, idMap);
+  }
+}
+function scheduleTrimLiveChatBuffer(owner) {
+  if (liveChatTrimTimers.has(owner)) return;
+  const timer = setTimeout(() => {
+    liveChatTrimTimers.delete(owner);
+    trimLiveChatBufferNow(owner);
+  }, 8000);
+  if (timer.unref) timer.unref();
+  liveChatTrimTimers.set(owner, timer);
+}
 function scheduleSaveLiveChatBuffer(owner) {
   if (liveChatSaveTimers.has(owner)) return;
   const timer = setTimeout(() => {
@@ -313,7 +366,7 @@ function scheduleSaveLiveChatBuffer(owner) {
     if (b) {
       aairaAuth.saveLiveChatBuffer(owner, b.slice()).catch(e => console.error('[LIVE CHAT] Persistent save failed:', e.message));
     }
-  }, 1500);
+  }, 3500);
   liveChatSaveTimers.set(owner, timer);
 }
 
@@ -321,7 +374,8 @@ function registerJidPair(primary,alternate){const p=String(primary||'').replace(
 function preferredContactJid(primary,alternate){registerJidPair(primary,alternate);const p=String(primary||'').replace(/:\d+@/, '@'),a=String(alternate||'').replace(/:\d+@/, '@');const pn=/^\d{8,15}@s\.whatsapp\.net$/;if(pn.test(p))return p;if(pn.test(a))return a;if(p&&lidToPhoneJid.has(p))return lidToPhoneJid.get(p);if(a&&lidToPhoneJid.has(a))return lidToPhoneJid.get(a);return p||a||'';}
 function liveMessageText(message){const m=unwrapWaMessage(message)||{};const t=m.conversation||m.extendedTextMessage?.text||m.imageMessage?.caption||m.videoMessage?.caption||m.documentMessage?.caption||m.buttonsResponseMessage?.selectedDisplayText||m.listResponseMessage?.title||m.templateButtonReplyMessage?.selectedDisplayText||m.pollCreationMessage?.name||m.pollCreationMessageV3?.name||m.locationMessage?.name||m.locationMessage?.address||m.contactMessage?.displayName||m.contactsArrayMessage?.displayName;if(t)return String(t);if(m.imageMessage)return '🖼️ Image'+(m.imageMessage.caption?' — '+m.imageMessage.caption:'');if(m.documentMessage&&String(m.documentMessage.mimetype||'').toLowerCase().startsWith('image/'))return '🖼️ Image'+(m.documentMessage.fileName?' — '+m.documentMessage.fileName:'');if(m.videoMessage)return '🎥 Video'+(m.videoMessage.caption?' — '+m.videoMessage.caption:'');if(m.audioMessage)return m.audioMessage.ptt?'🎤 Voice message':'🔊 Audio message';if(m.stickerMessage)return '🎭 Sticker';if(m.documentMessage)return '📎 Document: '+(m.documentMessage.fileName||'file');if(m.locationMessage)return '📍 Location';if(m.liveLocationMessage)return '📍 Live location';if(m.contactMessage||m.contactsArrayMessage)return '👤 Contact card';if(m.reactionMessage)return '😊 Reaction: '+(m.reactionMessage.text||'');if(m.pollUpdateMessage)return '📊 Poll vote';if(m.protocolMessage)return '';return '';}
 function isRealSavedName(name){if(!name)return false;const s=String(name).replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim();if(!s)return false;if(/^[\s\u200B-\u200D\uFEFF\u3164\uFFA0]+$/.test(s))return false;if(/^(whatsapp\s*(contact|user)|none|nõne|null|undefined|unknown|sender)$/i.test(s))return false;if(/^\+?\d{8,16}$/.test(s.replace(/[\s\-()]+/g,'')))return false;return true;}
-function publishLiveChat(owner,item){
+function publishLiveChat(owner,item,opts){
+  const silent=!!(opts&&opts.silent);
   if(!owner||!item?.jid)return;
   item.jid=String(item.jid).replace(/:\d+@/,'@');
   if(item.jid.endsWith('@lid')){
@@ -335,6 +389,7 @@ function publishLiveChat(owner,item){
   }
   let b=liveChatBuffers.get(owner);
   if(!b){b=[];liveChatBuffers.set(owner,b)}
+  const idMap=getLiveChatIdMap(owner);
   const names=liveContactNames.get(owner)||new Map();
   liveContactNames.set(owner,names);
   const numbers=liveContactNumbers.get(owner)||new Map();
@@ -348,13 +403,14 @@ function publishLiveChat(owner,item){
 
   const rawIncomingName=String(item.contactName||item.whatsappName||'').replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim().slice(0,100);
   const isIncomingSaved=isRealSavedName(rawIncomingName)||(isGroup&&rawIncomingName.length>0);
+  const prevSaved=names.get(item.jid)||'';
   if(isIncomingSaved)names.set(item.jid,rawIncomingName);
 
-  const prior=[...b].reverse().find(x=>x.jid===item.jid&&isRealSavedName(x.contactName))?.contactName||'';
-  const resolvedSavedName=(isIncomingSaved?rawIncomingName:'')||names.get(item.jid)||(isRealSavedName(prior)?prior:'')||'';
-  if(resolvedSavedName){
+  const resolvedSavedName=(isIncomingSaved?rawIncomingName:'')||names.get(item.jid)||'';
+  if(isIncomingSaved&&rawIncomingName!==prevSaved){
     let updatedAny=false;
-    for(const x of b){
+    for(let i=b.length-1;i>=Math.max(0,b.length-3000);i--){
+      const x=b[i];
       if(x.jid===item.jid&&(!x.contactName||!isRealSavedName(x.contactName))){
         x.contactName=resolvedSavedName;
         updatedAny=true;
@@ -392,7 +448,7 @@ function publishLiveChat(owner,item){
   };
 
   if(item.id){
-    const existing=b.find(x=>x.id===item.id);
+    const existing=idMap.get(item.id);
     if(existing){
       let upd=false;
       if(entry.hasPhoto&&!existing.hasPhoto){existing.hasPhoto=true;upd=true;}
@@ -408,36 +464,24 @@ function publishLiveChat(owner,item){
       return;
     }
   }
-  if(b.some(x=>x.jid===entry.jid&&x.fromMe===entry.fromMe&&x.text===entry.text&&Math.abs(Number(x.timestamp)-Number(entry.timestamp))<4000))return;
-
-  // Replace placeholder entry once a real message arrives
-  const existingPlaceholder=b.findIndex(x=>x.jid===entry.jid&&(!x.text||x.isPlaceholder||x.id==='chat_'+item.jid));
-  if(existingPlaceholder>=0)b.splice(existingPlaceholder,1);
+  const scanStart=Math.max(0,b.length-60);
+  for(let i=b.length-1;i>=scanStart;i--){
+    const x=b[i];
+    if(x&&x.jid===entry.jid&&x.fromMe===entry.fromMe&&x.text===entry.text&&Math.abs(Number(x.timestamp)-Number(entry.timestamp))<4000)return;
+  }
 
   b.push(entry);
+  idMap.set(entry.id,entry);
 
-  // Keep up to 1,500 messages per conversation
-  const perJid=b.filter(x=>x.jid===entry.jid);
-  if(perJid.length>1500){
-    const remove=new Set(perJid.slice(0,perJid.length-1500).map(x=>x.id));
-    b=b.filter(x=>!remove.has(x.id));
+  if(b.length>62000){
+    trimLiveChatBufferNow(owner);
+  }else if(b.length%250===0){
+    scheduleTrimLiveChatBuffer(owner);
   }
-
-  // Keep up to 2,500 distinct conversations (prioritizing deleted/saved chats)
-  const latestByJid=new Map();
-  for(const x of b){
-    const prev=latestByJid.get(x.jid);
-    if(!prev||x.timestamp>prev.timestamp)latestByJid.set(x.jid,x);
-  }
-  const newestJids=[...latestByJid.values()].sort((a,c)=>c.timestamp-a.timestamp).slice(0,2500).map(x=>x.jid);
-  const keep=new Set(newestJids);
-  b=b.filter(x=>keep.has(x.jid));
-
-  // Keep up to 60,000 total messages in buffer
-  if(b.length>60000)b.splice(0,b.length-60000);
-  liveChatBuffers.set(owner,b);
   scheduleSaveLiveChatBuffer(owner);
-  for(const fn of liveChatListeners.get(owner)||[]){try{fn(entry)}catch{}}
+  if(!silent){
+    for(const fn of liveChatListeners.get(owner)||[]){try{fn(entry)}catch{}}
+  }
 }
 
 function markWaMessageDeleted(owner, targetId, targetJid) {
@@ -1324,7 +1368,9 @@ async function loadWaPresence(){
     const d=await r.json();
     const online=Array.isArray(d.online)?d.online:[];
     const recent=Array.isArray(d.recentOffline)?d.recentOffline:[];
+    const prevSig=[...waOnlineJids].sort().join(',');
     waOnlineJids=new Set(online.map(function(x){return x.jid;}));
+    const nextSig=[...waOnlineJids].sort().join(',');
     const cnt=document.getElementById('waPresCount');
     if(cnt)cnt.textContent=String(online.length);
     const body=document.getElementById('waPresenceBody');
@@ -1353,7 +1399,7 @@ async function loadWaPresence(){
         body.appendChild(b);
       });
     }
-    renderLiveChats(false);
+    if(prevSig!==nextSig)renderLiveChats(false);
   }catch(_){}
 }
 function toggleTgPresenceMenu(){
@@ -1433,11 +1479,21 @@ async function refreshLiveChatsFull(){
   if(btn){btn.disabled=false;btn.textContent='↻ Sync';}
 }
 
+let isSyncingWaHistory=false,livePollTick=0;
 async function syncLiveChatHistory(forceRender){
+  if(isSyncingWaHistory&&!forceRender)return;
+  isSyncingWaHistory=true;
   try{
     const r=await fetch('/api/live-chat/history?t='+Date.now(),{cache:'no-store'});
+    if(r.status===401){location.reload();return;}
     if(!r.ok)return;
     const d=await r.json();
+    const statusEl=document.getElementById('liveChatStatus');
+    if(statusEl){
+      if(d.waConnected)statusEl.textContent='🟢 Live connected • WhatsApp active';
+      else if(d.waStatus==='Connecting'||d.waStatus==='Pairing')statusEl.textContent='🟡 WhatsApp '+String(d.waStatus||'Connecting').toLowerCase()+'...';
+      else statusEl.textContent='🔴 WhatsApp disconnected';
+    }
     if(d.success&&Array.isArray(d.items)){
       const oldLen=liveChatItems.length;
       const newLen=d.items.length;
@@ -1452,16 +1508,21 @@ async function syncLiveChatHistory(forceRender){
       }
     }
   }catch(_){}
+  finally{isSyncingWaHistory=false;}
 }
 
 function startLiveChatPolling(){
   if(livePollTimer)clearInterval(livePollTimer);
+  livePollTick=0;
   livePollTimer=setInterval(function(){
     const p=document.getElementById('liveChatPanel');
-    if(p&&p.style.display!=='none'){
-      syncLiveChatHistory();
-    }
-  },2500);
+    if(!p||p.style.display==='none')return;
+    livePollTick++;
+    const sseOpen=liveChatSource&&liveChatSource.readyState===1;
+    // SSE pushes live messages instantly; poll every ~10s when SSE is open, else ~3.5s
+    if(sseOpen&&livePollTick%3!==0)return;
+    syncLiveChatHistory();
+  },3500);
 }
 
 function stopLiveChatPolling(){
@@ -2642,7 +2703,9 @@ app.get('/api/live-chat/history',requireWebLogin,async(req,res)=>{
         contactName:isRealSavedName(saved)?saved.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim():''
       };
     });
-    res.json({success:true,items:cleaned});
+    const waStatus=accountStatus.get(owner)||'Disconnected';
+    const waConnected=waStatus==='Connected'&&!!accountSockets.get(owner);
+    res.json({success:true,items:cleaned,waConnected,waStatus});
   }catch(e){
     console.error('[LIVE CHAT] History load failed:',e.message);
     res.status(500).json({error:'Live chat load failed'});
@@ -2883,6 +2946,7 @@ app.post('/api/live-chat/resync',requireWebLogin,async(req,res)=>{
   try{
     const owner=canonicalPhone(getWebSession(req).phone);
     const socket=accountSockets.get(owner);
+    const b=liveChatBuffers.get(owner)||(await aairaAuth.loadLiveChatBuffer(owner))||[];
     if(socket&&accountStatus.get(owner)==='Connected'){
       try{
         const { ALL_WA_PATCH_NAMES } = require('@whiskeysockets/baileys');
@@ -2890,9 +2954,26 @@ app.post('/api/live-chat/resync',requireWebLogin,async(req,res)=>{
           socket.resyncAppState(ALL_WA_PATCH_NAMES,false).catch(()=>{});
         }
       }catch(_){}
+      try{
+        const latestByJ=new Map();
+        const oldestByJ=new Map();
+        for(const x of b){
+          if(!x?.jid||x.isPlaceholder||String(x.id||'').startsWith('chat_'))continue;
+          const ts=Number(x.timestamp||0);
+          if(!latestByJ.has(x.jid)||ts>latestByJ.get(x.jid))latestByJ.set(x.jid,ts);
+          if(!oldestByJ.has(x.jid)||ts<oldestByJ.get(x.jid).ts)oldestByJ.set(x.jid,{ts,id:x.id,fromMe:!!x.fromMe});
+        }
+        const topChats=[...latestByJ.entries()].sort((a,c)=>c[1]-a[1]).slice(0,25).map(e=>e[0]);
+        if(topChats.length)subscribeWaContactsPresence(owner,socket,topChats).catch(()=>{});
+        if(typeof socket.fetchMessageHistory==='function'){
+          for(const jid of topChats.slice(0,3)){
+            const anc=oldestByJ.get(jid);
+            if(anc?.id)socket.fetchMessageHistory(40,{remoteJid:jid,fromMe:anc.fromMe,id:anc.id},anc.ts).catch(()=>{});
+          }
+        }
+      }catch(_){}
     }
-    const b=liveChatBuffers.get(owner)||(await aairaAuth.loadLiveChatBuffer(owner))||[];
-    res.json({success:true,count:b.length});
+    res.json({success:true,count:b.length,waConnected:accountStatus.get(owner)==='Connected'&&!!socket});
   }catch(e){
     res.status(500).json({error:e.message});
   }
@@ -3495,14 +3576,16 @@ async function finishWaBotSend(ownerPhone, socket, msgId) {
   }
 }
 
+const OWNER_ONLINE_TTL_MS = 180000; // 3 min: never leave owner permanently stuck ONLINE if WhatsApp drops 'unavailable'
 function isWaOwnerOnline(ownerPhone) {
   ownerPhone = canonicalPhone(ownerPhone);
   const pres = waOwnerPresence.get(ownerPhone);
   const manualAt = waOwnerManualActiveAt.get(ownerPhone) || 0;
   const manualFresh = manualAt > 0 && (Date.now() - manualAt < 120000);
   if (pres) {
-    if (pres.online) return true;
-    if (manualFresh && manualAt > pres.updatedAt) return true;
+    const presFresh = (Date.now() - Number(pres.updatedAt || 0)) < OWNER_ONLINE_TTL_MS;
+    if (pres.online && presFresh) return true;
+    if (manualFresh && manualAt > Number(pres.updatedAt || 0)) return true;
     return false;
   }
   return manualFresh;
@@ -3544,6 +3627,11 @@ async function cleanupAccountRuntime(phone){
   clearSessionCache('account_' + phone);
   try{await aairaAuth.releaseWhatsAppSessionLock(phone);}catch(e){console.warn('[ACCOUNT DELETE] Lock release failed:',e.message);}
   liveChatBuffers.delete(phone);
+  liveChatIdMaps.delete(phone);
+  const trimTimer=liveChatTrimTimers.get(phone);
+  if(trimTimer){clearTimeout(trimTimer);liveChatTrimTimers.delete(phone);}
+  const saveTimer=liveChatSaveTimers.get(phone);
+  if(saveTimer){clearTimeout(saveTimer);liveChatSaveTimers.delete(phone);}
   liveContactNames.delete(phone);
   liveWhatsAppNames.delete(phone);
   liveContactNumbers.delete(phone);
@@ -3571,7 +3659,15 @@ async function startAccountBot(ownerPhone){
       lock = await aairaAuth.claimWhatsAppSessionLock(ownerPhone, instanceToken, 120);
     }
     if(lock!==true && lock!=='claimed' && lock?.claimed!==true)throw new Error('WhatsApp account session lock could not be acquired');
-    try{const savedChats=await aairaAuth.loadLiveChatBuffer(ownerPhone);const cleanSaved=(savedChats||[]).filter(x=>x&&x.text&&!x.isPlaceholder&&!String(x.id||'').startsWith('chat_')&&x.text!=='💬 (Chat synced)'&&x.jid!=='status@broadcast'&&x.jid!=='0@s.whatsapp.net'&&!String(x.jid||'').endsWith('@newsletter')&&!String(x.jid||'').endsWith('@broadcast'));liveChatBuffers.set(ownerPhone,cleanSaved.slice(-60000));}catch(e){console.error('[LIVE CHAT] Restore failed:',e.message);}
+    try{
+      const savedChats=await aairaAuth.loadLiveChatBuffer(ownerPhone);
+      const cleanSaved=(savedChats||[]).filter(x=>x&&x.text&&!x.isPlaceholder&&!String(x.id||'').startsWith('chat_')&&x.text!=='💬 (Chat synced)'&&x.jid!=='status@broadcast'&&x.jid!=='0@s.whatsapp.net'&&!String(x.jid||'').endsWith('@newsletter')&&!String(x.jid||'').endsWith('@broadcast'));
+      const trimmed=cleanSaved.slice(-60000);
+      liveChatBuffers.set(ownerPhone,trimmed);
+      const idMap=new Map();
+      for(const x of trimmed){if(x?.id)idMap.set(x.id,x);}
+      liveChatIdMaps.set(ownerPhone,idMap);
+    }catch(e){console.error('[LIVE CHAT] Restore failed:',e.message);}
     const {state,saveCreds,clearAuthState}=await useSupabaseAuthState('account_'+ownerPhone, ownerPhone);
     let waVersion;try{const live=await fetchLatestWaWebVersion();if(Array.isArray(live?.version)&&live.version.length===3)waVersion=live.version;}catch(e){console.warn('[WA] Version lookup:',e.message);}
     const socket=makeWASocket({
@@ -3721,7 +3817,7 @@ async function startAccountBot(ownerPhone){
         }
         if(p&&p.lastKnownPresence){
           const isOnline=['available','composing','recording'].includes(p.lastKnownPresence);
-          const recentBotSend=Date.now()-(waBotLastSendAt.get(ownerPhone)||0)<6000;
+          const recentBotSend=Date.now()-(waBotLastSendAt.get(ownerPhone)||0)<12000;
           if(p.lastKnownPresence==='available'&&recentBotSend){
             if(typeof socket.sendPresenceUpdate==='function')socket.sendPresenceUpdate('unavailable').catch(()=>{});
             return;
@@ -3821,14 +3917,14 @@ async function startAccountBot(ownerPhone){
       for(const contact of contacts||[]){
         const jid=contact.id||contact.jid;
         if(jid&&jid!=='status@broadcast'&&!jid.endsWith('@newsletter')&&!jid.endsWith('@broadcast')){
-          publishLiveChat(ownerPhone,{jid,contactName:contact.name||contact.notify||'',phoneNumber:contact.phoneNumber||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'')});
+          publishLiveChat(ownerPhone,{jid,contactName:contact.name||contact.notify||'',phoneNumber:contact.phoneNumber||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'')},{silent:true});
         }
       }
       for(const chat of chats||[]){
         const jid=chat.id||chat.jid;
         if(jid&&jid!=='status@broadcast'&&!jid.endsWith('@newsletter')&&!jid.endsWith('@broadcast')){
           const chatTime=chat.conversationTimestamp?Number(chat.conversationTimestamp)*1000:Date.now();
-          publishLiveChat(ownerPhone,{jid,contactName:chat.name||'',phoneNumber:chat.phoneNumber||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:''),timestamp:chatTime});
+          publishLiveChat(ownerPhone,{jid,contactName:chat.name||'',phoneNumber:chat.phoneNumber||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:''),timestamp:chatTime},{silent:true});
         }
       }
       let histQueued=0;
@@ -3860,7 +3956,7 @@ async function startAccountBot(ownerPhone){
           }
         }
         const histLabel=(histViewOnce&&text==='🖼️ Image')?'👁️ View-Once Photo':(histViewOnce&&text==='🎥 Video'?'👁️ View-Once Video':(histViewOnce&&histHasAudio?'👁️ View-Once Voice':text));
-        publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text:histLabel,hasPhoto:histHasPhoto,hasVideo:histHasVideo,hasAudio:histHasAudio,hasDoc:histHasDoc,docName:histDesc?.fileName,isSticker:histDesc?.isSticker,isViewOnce:histViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
+        publishLiveChat(ownerPhone,{id:msg.key?.id,jid,text:histLabel,hasPhoto:histHasPhoto,hasVideo:histHasVideo,hasAudio:histHasAudio,hasDoc:histHasDoc,docName:histDesc?.fileName,isSticker:histDesc?.isSticker,isViewOnce:histViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',fromMe:!!msg.key?.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()},{silent:true});
       }
       if((messages||[]).length){
         notifyLiveChatRefresh(ownerPhone);
@@ -3913,11 +4009,10 @@ async function startAccountBot(ownerPhone){
               cacheWaMedia(ownerPhone,msg.key.id,'image/jpeg',thumb,false,true);
             }
           }
-          const dlPromise=resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket).catch(()=>null);
-          const raceRes=await Promise.race([dlPromise,new Promise(r=>setTimeout(()=>r('timeout'),3000))]);
-          if(raceRes==='timeout'){
-            dlPromise.then(res=>{if(res&&!res.isThumb)notifyLiveChatRefresh(ownerPhone,liveJid);});
-          }
+          // Download full media in background so live sync & auto-reply are never stalled
+          resolveAndCacheWaMedia(ownerPhone,msg.key.id,msg,socket)
+            .then(res=>{if(res&&!res.isThumb)notifyLiveChatRefresh(ownerPhone,liveJid);})
+            .catch(()=>{});
         }
         const savedLabel=(liveViewOnce&&(!liveText||liveText==='🖼️ Image'))?'👁️ View-Once Photo':(liveViewOnce&&liveText==='🎥 Video')?'👁️ View-Once Video':(liveViewOnce&&liveHasAudio?'👁️ View-Once Voice':(liveText||(liveHasVideo?'🎥 Video':(liveHasAudio?'🎤 Voice message':(liveHasDoc?'📎 Document: '+(liveDesc?.fileName||'file'):'🖼️ Image')))));
         if(liveText||liveDesc)publishLiveChat(ownerPhone,{id:msg.key.id,jid:liveJid,text:savedLabel,hasPhoto:liveHasPhoto,hasVideo:liveHasVideo,hasAudio:liveHasAudio,hasDoc:liveHasDoc,docName:liveDesc?.fileName,isSticker:liveDesc?.isSticker,isViewOnce:liveViewOnce,whatsappName:msg.pushName||msg.verifiedBizName||'',phoneNumber:liveJid?.endsWith('@s.whatsapp.net')?liveJid.split('@')[0]:'',fromMe:!!msg.key.fromMe,timestamp:msg.messageTimestamp?Number(msg.messageTimestamp)*1000:Date.now()});
@@ -3947,13 +4042,30 @@ async function startAccountBot(ownerPhone){
         // Strict Personal-Only Gate: Completely ignore Groups, Status broadcasts/reactions/replies, Newsletters, and broadcast participants for AI smart replies
         if(isGroupMessage(msg)||msg.key?.participant)continue;
 
-        const sender=liveJid;
+        let sender=liveJid;
+        if(sender.endsWith('@lid')&&!lidToPhoneJid.has(sender)&&socket.signalRepository?.lidMapping?.getPNForLID){
+          try{
+            const pn=await socket.signalRepository.lidMapping.getPNForLID(sender);
+            if(pn){
+              const normPn=String(pn).replace(/:\d+@/,'@');
+              if(normPn.endsWith('@s.whatsapp.net')){
+                lidToPhoneJid.set(sender,normPn);
+                sender=normPn;
+              }
+            }
+          }catch(_){}
+        }
         if(await isWaChatPaused(ownerPhone,sender)){
           console.log(`[WA PAUSE] [${ownerPhone}] Chat ${sender} is paused by 'stop'. Skipping reply.`);
           continue;
         }
-        const isPersonalSender=sender.endsWith('@s.whatsapp.net')||(sender.endsWith('@lid')&&lidToPhoneJid.has(sender));
-        if(!isPersonalSender)continue;
+        // Groups, broadcasts, status, newsletters, and participant messages are already filtered above;
+        // allow both @s.whatsapp.net and @lid personal DMs so new WhatsApp LID chats always receive auto-replies.
+        const isPersonalSender=sender.endsWith('@s.whatsapp.net')||sender.endsWith('@lid');
+        if(!isPersonalSender){
+          console.log(`[WA] Skipping non-personal sender ${sender} on account ${ownerPhone}`);
+          continue;
+        }
 
         let visionMessage=msg.message;
         for(let depth=0;depth<5;depth++){
@@ -3999,7 +4111,9 @@ async function startAccountBot(ownerPhone){
             await new Promise(r=>setTimeout(r,350));
           }
           if(isWaOwnerOnline(ownerPhone)){
-            console.log(`[WA] Owner ${ownerPhone} is ONLINE — skipping auto-reply`);
+            const pInfo=waOwnerPresence.get(ownerPhone);
+            const ageSec=pInfo?Math.round((Date.now()-Number(pInfo.updatedAt||0))/1000):-1;
+            console.log(`[WA] Owner ${ownerPhone} is ONLINE (source: ${pInfo?.source||'manual'}, age: ${ageSec}s) — skipping auto-reply`);
             continue;
           }
         }

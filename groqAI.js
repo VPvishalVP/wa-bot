@@ -2,11 +2,11 @@ const Groq = require('groq-sdk');
 
 // Verified working free models on freemodel.in ordered by speed & reliability
 const FREE_MODELS = [
-  'claude-haiku-5.5',
   'deepseek-v4.1-flash-1017',
-  'gpt-6-luna',
+  'claude-haiku-5.5',
   'glm-5.3-flash',
-  'gpt-6.2-astra'
+  'gpt-6.2-astra',
+  'gpt-6-luna'
 ];
 
 const clients = new Map();
@@ -39,11 +39,12 @@ function hasAIConfigured() {
 }
 
 // Available working models on Groq in priority order (fallback)
-const MODELS = [
-  process.env.GROQ_MODEL || 'qwen/qwen3.8-27b',
+const MODELS = [...new Set([
   'openai/gpt-oss-120b',
-  'openai/gpt-oss-20b'
-];
+  'openai/gpt-oss-20b',
+  'qwen/qwen3.8-27b',
+  process.env.GROQ_MODEL
+].map(m => String(m || '').trim()).filter(Boolean))];
 
 function parseCompletionPayload(rawText) {
   const cleaned = String(rawText || '')
@@ -68,7 +69,7 @@ function sanitizeModelReply(text) {
     .trim() || null;
 }
 
-async function callFreeModelCompletion(endpoint, apiKey, model, messages, timeoutMs = 16000) {
+async function callFreeModelCompletion(endpoint, apiKey, model, messages, timeoutMs = 9000) {
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
