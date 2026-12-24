@@ -685,6 +685,13 @@ border:2px dashed #10b981;border-radius:14px;margin-top:14px;min-height:60px;bac
 .wa-pill-sm{font-size:10px;padding:2px 7px;border-radius:10px;font-weight:700;white-space:nowrap}
 .wa-pill-stop{background:rgba(245,158,11,.18);border:1px solid #f59e0b;color:#fde68a}
 .wa-pill-del{background:rgba(239,68,68,.18);border:1px solid #ef4444;color:#fca5a5}
+.wa-online-dot{position:absolute;right:1px;bottom:1px;width:11px;height:11px;border-radius:50%;background:#22c55e;border:2px solid #111b21}
+.wa-pres-drawer{background:#0f181e;border-bottom:1px solid #2a3942;padding:8px 10px;max-height:240px;overflow-y:auto;display:none}
+.wa-pres-sec{font-size:10.5px;font-weight:700;letter-spacing:.4px;margin:4px 0 5px;color:#8696a0;text-transform:uppercase}
+.wa-pres-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin:3px 0;padding:7px 9px;border-radius:8px;border:1px solid #26353d;background:#18242b;color:#e9edef;text-align:left;cursor:pointer;font-size:12.5px}
+.wa-pres-row:hover{background:#22323c;border-color:#00a884;box-shadow:none;color:#fff}
+.wa-pres-btn{margin:0;padding:6px 9px;border-radius:9px;border:1px solid #22c55e;background:rgba(34,197,94,.14);color:#86efac;font-size:11.5px;font-weight:700;white-space:nowrap}
+.wa-pres-btn:hover{background:rgba(34,197,94,.26);color:#fff;box-shadow:none}
 @media(max-width:760px){
   #liveChatPanel.wa-shell{width:100%;margin:0;border-radius:0;border:none}
   .wa-app{grid-template-columns:1fr;height:100dvh;max-height:none;min-height:100vh}
@@ -826,7 +833,17 @@ AAIRA AI assistant smart replies</pre>
           <button type="button" class="wa-icon-btn" onclick="backToMainDashboard()" title="Back to Dashboard">←</button>
           <h2 id="liveChatTitle">Chats (<span id="chatTotalCount">0</span>)</h2>
         </div>
-        <button type="button" id="refreshChatsBtn" class="wa-icon-btn" onclick="refreshLiveChatsFull()" title="Refresh & Sync All" style="border-color:#00a884;color:#00e5b0">↻ Sync</button>
+        <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
+          <button type="button" id="waPresMenuBtn" class="wa-pres-btn" onclick="toggleWaPresenceMenu()" title="Online & Offline <5m">🟢 <span id="waPresCount">0</span></button>
+          <button type="button" id="refreshChatsBtn" class="wa-icon-btn" onclick="refreshLiveChatsFull()" title="Refresh & Sync All" style="border-color:#00a884;color:#00e5b0">↻ Sync</button>
+        </div>
+      </div>
+      <div id="waPresenceDrawer" class="wa-pres-drawer">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <b style="font-size:12px;color:#86efac">👥 Live Online / Offline (&lt;5m)</b>
+          <button type="button" onclick="loadWaPresence()" style="margin:0;padding:3px 8px;font-size:11px;border-radius:6px">↻</button>
+        </div>
+        <div id="waPresenceBody"><p class="note" style="margin:4px 0">Loading presence...</p></div>
       </div>
       <div class="wa-search-wrap">
         <input id="chatSearchInput" oninput="renderLiveChats()" placeholder="🔍 Search name or number...">
@@ -934,7 +951,15 @@ AAIRA AI assistant smart replies</pre>
     <section class="panel" id="tgLivePanel" style="display:none">
       <div class="row" style="margin-bottom:10px">
         <button type="button" onclick="backToTgDashboard()" style="flex:1">← BACK TO TELEGRAM</button>
+        <button type="button" id="tgPresMenuBtn" class="wa-pres-btn" onclick="toggleTgPresenceMenu()" style="flex:0 0 auto;padding:10px 12px">🟢 Online (<span id="tgPresCount">0</span>)</button>
         <button type="button" id="tgRefreshChatsBtn" onclick="tgResyncChats()" style="flex:1;background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7">↻ REFRESH / SYNC ALL</button>
+      </div>
+      <div id="tgPresenceDrawer" class="wa-pres-drawer" style="border:1px solid #2a3942;border-radius:10px;margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <b style="font-size:12px;color:#86efac">👥 Telegram Online / Offline (&lt;5m)</b>
+          <button type="button" onclick="loadTgPresence(true)" style="margin:0;padding:3px 8px;font-size:11px;border-radius:6px">↻</button>
+        </div>
+        <div id="tgPresenceBody"><p class="note" style="margin:4px 0">Loading presence...</p></div>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
         <h2 style="margin:0">💬 LIVE TELEGRAM CHAT (<span id="tgChatTotal">0</span>)</h2>
@@ -1277,6 +1302,100 @@ async function toggleWaChatPause(jid,currentlyPaused){
   }catch(_){alert('Server error');}
 }
 let lastRenderedWaMsgSig='';
+let waOnlineJids=new Set(),waPresPollTimer=null,waPresOpen=false;
+let tgPresPollTimer=null,tgPresOpen=false;
+
+function formatPresAgo(ts){
+  const sec=Math.max(0,Math.floor((Date.now()-Number(ts||0))/1000));
+  if(sec<60)return sec+'s ago';
+  const min=Math.floor(sec/60);
+  return min+'m ago';
+}
+function toggleWaPresenceMenu(){
+  waPresOpen=!waPresOpen;
+  const el=document.getElementById('waPresenceDrawer');
+  if(el)el.style.display=waPresOpen?'block':'none';
+  if(waPresOpen)loadWaPresence();
+}
+async function loadWaPresence(){
+  try{
+    const r=await fetch('/api/live-chat/presence?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok)return;
+    const d=await r.json();
+    const online=Array.isArray(d.online)?d.online:[];
+    const recent=Array.isArray(d.recentOffline)?d.recentOffline:[];
+    waOnlineJids=new Set(online.map(function(x){return x.jid;}));
+    const cnt=document.getElementById('waPresCount');
+    if(cnt)cnt.textContent=String(online.length);
+    const body=document.getElementById('waPresenceBody');
+    if(body){
+      body.replaceChildren();
+      const s1=document.createElement('div');s1.className='wa-pres-sec';s1.style.color='#86efac';s1.textContent='🟢 Abhi Online ('+online.length+')';
+      body.appendChild(s1);
+      if(!online.length){const p=document.createElement('div');p.className='note';p.textContent='Abhi koi online nahi dikha.';body.appendChild(p);}
+      online.forEach(function(u){
+        const b=document.createElement('button');b.type='button';b.className='wa-pres-row';
+        const nm=document.createElement('span');nm.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';nm.textContent='🟢 '+(u.name||('+'+u.phone));
+        const st=document.createElement('span');st.style.cssText='font-size:10.5px;color:#86efac;white-space:nowrap';st.textContent=u.status==='composing'?'typing...':(u.status==='recording'?'recording...':'online');
+        b.append(nm,st);
+        b.onclick=function(){selectedLiveJid=u.jid;waPresOpen=false;document.getElementById('waPresenceDrawer').style.display='none';const g=document.getElementById('waAppGrid');if(g)g.classList.add('wa-mobile-chat-open');lastRenderedWaMsgSig='';renderLiveChats(true);syncSelectedChatOnDemand(u.jid,false);};
+        body.appendChild(b);
+      });
+      const s2=document.createElement('div');s2.className='wa-pres-sec';s2.style.cssText='color:#fde68a;margin-top:8px';s2.textContent='🟡 Offline <5 Min ('+recent.length+')';
+      body.appendChild(s2);
+      if(!recent.length){const p=document.createElement('div');p.className='note';p.textContent='Pichhle 5 min mein koi offline nahi gaya.';body.appendChild(p);}
+      recent.forEach(function(u){
+        const b=document.createElement('button');b.type='button';b.className='wa-pres-row';
+        const nm=document.createElement('span');nm.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';nm.textContent='🟡 '+(u.name||('+'+u.phone));
+        const st=document.createElement('span');st.style.cssText='font-size:10.5px;color:#fde68a;white-space:nowrap';st.textContent=formatPresAgo(u.lastSeenAt);
+        b.append(nm,st);
+        b.onclick=function(){selectedLiveJid=u.jid;waPresOpen=false;document.getElementById('waPresenceDrawer').style.display='none';const g=document.getElementById('waAppGrid');if(g)g.classList.add('wa-mobile-chat-open');lastRenderedWaMsgSig='';renderLiveChats(true);syncSelectedChatOnDemand(u.jid,false);};
+        body.appendChild(b);
+      });
+    }
+    renderLiveChats(false);
+  }catch(_){}
+}
+function toggleTgPresenceMenu(){
+  tgPresOpen=!tgPresOpen;
+  const el=document.getElementById('tgPresenceDrawer');
+  if(el)el.style.display=tgPresOpen?'block':'none';
+  if(tgPresOpen)loadTgPresence(true);
+}
+async function loadTgPresence(refresh){
+  try{
+    const d=await tgApi('/telegram/presence'+(refresh?'?refresh=1':''));
+    const online=Array.isArray(d.online)?d.online:[];
+    const recent=Array.isArray(d.recentOffline)?d.recentOffline:[];
+    const cnt=document.getElementById('tgPresCount');
+    if(cnt)cnt.textContent=String(online.length);
+    const body=document.getElementById('tgPresenceBody');
+    if(!body)return;
+    body.replaceChildren();
+    const s1=document.createElement('div');s1.className='wa-pres-sec';s1.style.color='#86efac';s1.textContent='🟢 Abhi Online ('+online.length+')';
+    body.appendChild(s1);
+    if(!online.length){const p=document.createElement('div');p.className='note';p.textContent='Abhi koi online nahi dikha.';body.appendChild(p);}
+    online.forEach(function(u){
+      const b=document.createElement('button');b.type='button';b.className='wa-pres-row';
+      const nm=document.createElement('span');nm.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';nm.textContent='🟢 '+(u.name||u.username||u.id);
+      const st=document.createElement('span');st.style.cssText='font-size:10.5px;color:#86efac;white-space:nowrap';st.textContent='online';
+      b.append(nm,st);
+      b.onclick=function(){tgPresOpen=false;document.getElementById('tgPresenceDrawer').style.display='none';tgOpenChat(u.id,true);};
+      body.appendChild(b);
+    });
+    const s2=document.createElement('div');s2.className='wa-pres-sec';s2.style.cssText='color:#fde68a;margin-top:8px';s2.textContent='🟡 Offline <5 Min ('+recent.length+')';
+    body.appendChild(s2);
+    if(!recent.length){const p=document.createElement('div');p.className='note';p.textContent='Pichhle 5 min mein koi offline nahi gaya.';body.appendChild(p);}
+    recent.forEach(function(u){
+      const b=document.createElement('button');b.type='button';b.className='wa-pres-row';
+      const nm=document.createElement('span');nm.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';nm.textContent='🟡 '+(u.name||u.username||u.id);
+      const st=document.createElement('span');st.style.cssText='font-size:10.5px;color:#fde68a;white-space:nowrap';st.textContent=formatPresAgo(u.lastSeenAt);
+      b.append(nm,st);
+      b.onclick=function(){tgPresOpen=false;document.getElementById('tgPresenceDrawer').style.display='none';tgOpenChat(u.id,true);};
+      body.appendChild(b);
+    });
+  }catch(_){}
+}
 
 async function syncSelectedChatOnDemand(jid,manual){
   if(!jid)return;
@@ -1360,10 +1479,17 @@ async function openLiveDashboard(){
   if(selectedLiveJid)syncSelectedChatOnDemand(selectedLiveJid,false);
   connectLiveChat();
   startLiveChatPolling();
+  loadWaPresence();
+  if(waPresPollTimer)clearInterval(waPresPollTimer);
+  waPresPollTimer=setInterval(function(){
+    const p=document.getElementById('liveChatPanel');
+    if(p&&p.style.display!=='none')loadWaPresence();
+  },10000);
 }
 
 function backToMainDashboard(){
   stopLiveChatPolling();
+  if(waPresPollTimer){clearInterval(waPresPollTimer);waPresPollTimer=null;}
   if(liveChatSource){
     try{liveChatSource.close();}catch(_){}
     liveChatSource=null;
@@ -1614,8 +1740,11 @@ function renderLiveChats(forceScroll){
 
     const av=document.createElement('div');
     av.className='wa-avatar';
-    av.style.background=waAvatarColor(jid);
+    av.style.cssText='position:relative;background:'+waAvatarColor(jid);
     av.textContent=waInitials(displayName,isGroup);
+    if(!isGroup&&waOnlineJids.has(jid)){
+      const dot=document.createElement('span');dot.className='wa-online-dot';av.appendChild(dot);
+    }
     b.appendChild(av);
 
     const meta=document.createElement('div');
@@ -2149,9 +2278,16 @@ function openTgLiveDashboard(){
   document.getElementById('tgMainCards').style.display='none';
   document.getElementById('tgLivePanel').style.display='block';
   tgLoadChats();
+  loadTgPresence(true);
+  if(tgPresPollTimer)clearInterval(tgPresPollTimer);
+  tgPresPollTimer=setInterval(function(){
+    const p=document.getElementById('tgLivePanel');
+    if(p&&p.style.display!=='none')loadTgPresence(false);
+  },10000);
   tgConnectStream();
 }
 function backToTgDashboard(){
+  if(tgPresPollTimer){clearInterval(tgPresPollTimer);tgPresPollTimer=null;}
   if(tgStreamSource){try{tgStreamSource.close();}catch(_){}tgStreamSource=null;}
   document.getElementById('mainHeader').style.display='';
   document.getElementById('tgLivePanel').style.display='none';
@@ -2450,6 +2586,38 @@ app.post('/api/settings/display-name',requireWebLogin,async(req,res)=>{
 
 app.get('/', (req, res) => res.type('html').send(dashboardHtml));
 
+app.get('/api/live-chat/presence',requireWebLogin,async(req,res)=>{
+  try{
+    const owner=canonicalPhone(getWebSession(req).phone);
+    const pMap=waContactPresence.get(owner)||new Map();
+    const names=liveContactNames.get(owner)||new Map();
+    const nums=liveContactNumbers.get(owner)||new Map();
+    const now=Date.now();
+    const online=[],recentOffline=[];
+    const WINDOW_MS=5*60*1000;
+    const STALE_ONLINE_MS=3*60*1000;
+    for(const [jid,st] of pMap.entries()){
+      if(!st||jid.endsWith('@g.us'))continue;
+      const phone=nums.get(jid)||(jid.endsWith('@s.whatsapp.net')?jid.split('@')[0]:'');
+      const rawName=names.get(jid)||'';
+      const name=isRealSavedName(rawName)?rawName:(phone?'+'+phone:jid);
+      if(st.online&&(now-st.updatedAt<=STALE_ONLINE_MS)){
+        online.push({jid,name,phone,status:st.status||'online',updatedAt:st.updatedAt});
+      }else{
+        const offAt=st.online?st.updatedAt:(st.lastSeenAt||st.updatedAt||0);
+        if(offAt>0&&now-offAt<=WINDOW_MS){
+          recentOffline.push({jid,name,phone,status:'offline',lastSeenAt:offAt});
+        }
+      }
+    }
+    online.sort((a,b)=>b.updatedAt-a.updatedAt);
+    recentOffline.sort((a,b)=>b.lastSeenAt-a.lastSeenAt);
+    res.json({success:true,online,recentOffline,windowMinutes:5,now});
+  }catch(e){
+    res.status(500).json({error:'Presence load failed.'});
+  }
+});
+
 app.get('/api/live-chat/history',requireWebLogin,async(req,res)=>{
   try{
     const owner=canonicalPhone(getWebSession(req).phone);
@@ -2633,6 +2801,7 @@ app.post('/api/live-chat/sync-chat',requireWebLogin,async(req,res)=>{
     if(!socket||accountStatus.get(owner)!=='Connected'||typeof socket.fetchMessageHistory!=='function'){
       return res.status(503).json({error:'WhatsApp disconnected.'});
     }
+    if(jid.endsWith('@s.whatsapp.net'))subscribeWaContactsPresence(owner,socket,[jid]).catch(()=>{});
     const buf=liveChatBuffers.get(owner)||[];
     const chatMsgs=buf
       .filter(x=>x&&!x.isPlaceholder&&x.id&&!String(x.id).startsWith('chat_')&&x.jid===jid)
@@ -2891,6 +3060,7 @@ app.post('/api/tg/telegram/bot-toggle', requireWebLogin, (req, res) => proxyTgJs
 app.post('/api/tg/telegram/auto-reply', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/auto-reply', 'POST'));
 app.post('/api/tg/telegram/offline-only', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/offline-only', 'POST'));
 app.get('/api/tg/telegram/chats', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/chats' + (req.query.sync === '1' ? '?sync=1' : ''), 'GET'));
+app.get('/api/tg/telegram/presence', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/presence' + (req.query.refresh === '1' ? '?refresh=1' : ''), 'GET'));
 app.post('/api/tg/telegram/resync', requireWebLogin, (req, res) => proxyTgJson(req, res, '/api/telegram/resync', 'POST'));
 app.get('/api/tg/telegram/chat/:id', requireWebLogin, (req, res) => {
   const qs = new URLSearchParams();
@@ -3249,6 +3419,48 @@ const accountReconnectTimers = new Map();
 const accountReconnectAttempts = new Map();
 const accountLockTimers = new Map();
 const waOwnerPresence = new Map();
+const waContactPresence = new Map();
+const waPresenceSubscribed = new Map();
+
+function recordWaContactPresence(ownerPhone, jid, p) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  const cleanJid = String(jid || '').replace(/:\d+@/, '@');
+  if (!ownerPhone || !cleanJid || cleanJid.endsWith('@g.us') || cleanJid === 'status@broadcast' || cleanJid.endsWith('@newsletter') || cleanJid.endsWith('@broadcast')) return;
+  const resolved = lidToPhoneJid.get(cleanJid) || cleanJid;
+  let map = waContactPresence.get(ownerPhone);
+  if (!map) { map = new Map(); waContactPresence.set(ownerPhone, map); }
+  const prev = map.get(resolved) || {};
+  const lp = String(p?.lastKnownPresence || '');
+  const now = Date.now();
+  const isOnline = ['available', 'composing', 'recording'].includes(lp);
+  if (isOnline) {
+    map.set(resolved, { jid: resolved, online: true, status: lp, lastSeenAt: prev.lastSeenAt || 0, updatedAt: now });
+  } else {
+    const ls = p?.lastSeen ? Number(p.lastSeen) * 1000 : (prev.online ? now : (prev.lastSeenAt || now));
+    map.set(resolved, { jid: resolved, online: false, status: 'offline', lastSeenAt: ls, updatedAt: now });
+  }
+  if (map.size > 500) map.delete(map.keys().next().value);
+}
+
+async function subscribeWaContactsPresence(ownerPhone, socket, jids) {
+  ownerPhone = canonicalPhone(ownerPhone);
+  if (!ownerPhone || !socket || typeof socket.presenceSubscribe !== 'function') return;
+  let subSet = waPresenceSubscribed.get(ownerPhone);
+  if (!subSet) { subSet = new Set(); waPresenceSubscribed.set(ownerPhone, subSet); }
+  const todo = [];
+  for (const raw of jids || []) {
+    const j = String(raw || '').replace(/:\d+@/, '@');
+    const resolved = lidToPhoneJid.get(j) || j;
+    if (!resolved || !resolved.endsWith('@s.whatsapp.net') || resolved === `${ownerPhone}@s.whatsapp.net`) continue;
+    if (subSet.has(resolved) || subSet.size + todo.length >= 40) continue;
+    todo.push(resolved);
+  }
+  for (const target of todo) {
+    subSet.add(target);
+    socket.presenceSubscribe(target).catch(() => {});
+    await new Promise(r => setTimeout(r, 350));
+  }
+}
 const waOwnerManualActiveAt = new Map();
 const waBotSentMsgIds = new Map();
 const waBotLastSendAt = new Map();
@@ -3322,6 +3534,8 @@ async function cleanupAccountRuntime(phone){
   const presTimer=waPresenceTimers.get(phone);
   if(presTimer){clearInterval(presTimer);waPresenceTimers.delete(phone);}
   waOwnerPresence.delete(phone);
+  waContactPresence.delete(phone);
+  waPresenceSubscribed.delete(phone);
   waOwnerManualActiveAt.delete(phone);
   waBotSentMsgIds.delete(phone);
   waBotLastSendAt.delete(phone);
@@ -3424,6 +3638,17 @@ async function startAccountBot(ownerPhone){
           const myLid = socket.authState?.creds?.me?.lid;
           console.log('[WA] Connected and verified account',ownerPhone,'LID:',myLid||'none');
           subscribeOwnerPresence(ownerPhone, socket).catch(() => {});
+          try {
+            const buf = liveChatBuffers.get(ownerPhone) || [];
+            const latestByJ = new Map();
+            for (const x of buf) {
+              if (!x?.jid || !x.jid.endsWith('@s.whatsapp.net')) continue;
+              const prev = latestByJ.get(x.jid) || 0;
+              if ((Number(x.timestamp) || 0) > prev) latestByJ.set(x.jid, Number(x.timestamp) || 0);
+            }
+            const topJids = [...latestByJ.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(e => e[0]);
+            if (topJids.length) subscribeWaContactsPresence(ownerPhone, socket, topJids).catch(() => {});
+          } catch (_) {}
           const prevPT = waPresenceTimers.get(ownerPhone);
           if (prevPT) clearInterval(prevPT);
           waPresenceTimers.set(ownerPhone, setInterval(() => {
@@ -3503,6 +3728,13 @@ async function startAccountBot(ownerPhone){
           }
           waOwnerPresence.set(ownerPhone,{online:isOnline,updatedAt:Date.now(),source:p.lastKnownPresence});
           console.log(`[WA PRESENCE] [${ownerPhone}] Owner is now ${isOnline?'ONLINE':'OFFLINE'} (${p.lastKnownPresence})`);
+        }else if(presences&&!matchOwn(normId)&&!normId.endsWith('@g.us')){
+          for(const [rk,rv] of Object.entries(presences)){
+            if(!matchOwn(rk)&&rv&&rv.lastKnownPresence){
+              const targetJid=preferredContactJid(normId,rk);
+              recordWaContactPresence(ownerPhone,targetJid,rv);
+            }
+          }
         }
       }catch(_){}
     });
@@ -3702,6 +3934,7 @@ async function startAccountBot(ownerPhone){
             continue;
           }
         }
+        if(liveJid.endsWith('@s.whatsapp.net')&&!msg.key.fromMe)subscribeWaContactsPresence(ownerPhone,socket,[liveJid]).catch(()=>{});
         if(isNotify&&msg.key.fromMe){
           const sentId=String(msg.key.id||'');
           const pending=(waBotPendingSends.get(ownerPhone)||0)>0;
