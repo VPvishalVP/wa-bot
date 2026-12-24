@@ -1482,6 +1482,9 @@ async function refreshLiveChatsFull(){
   }catch(_){}
   mediaRefreshTick++;
   await syncLiveChatHistory(true);
+  loadWaPresence(false);
+  setTimeout(function(){mediaRefreshTick++;syncLiveChatHistory(true);loadWaPresence(false);},2500);
+  setTimeout(function(){mediaRefreshTick++;syncLiveChatHistory(true);loadWaPresence(false);},6000);
   if(btn){btn.disabled=false;btn.textContent='↻ Sync';}
 }
 
@@ -1572,13 +1575,16 @@ function connectLiveChat(){
   if(liveChatSource){
     try{liveChatSource.close();}catch(_){}
   }
-  liveChatSource=new EventSource('/api/live-chat/stream');
-  const statusEl=document.getElementById('liveChatStatus');
+  const skipSnap=liveChatItems.length>0?'?skipSnapshot=1':'';
+  liveChatSource=new EventSource('/api/live-chat/stream'+skipSnap);
+  let sseHadOpen=false;
   liveChatSource.onopen=function(){
-    if(statusEl)statusEl.textContent='🟢 Live connected • WhatsApp sync active';
+    if(sseHadOpen)syncLiveChatHistory(false);
+    sseHadOpen=true;
   };
   liveChatSource.onerror=function(){
-    if(statusEl)statusEl.textContent='🟡 Live auto-sync active';
+    const statusEl=document.getElementById('liveChatStatus');
+    if(statusEl)statusEl.textContent='🟡 Live stream reconnecting...';
   };
   liveChatSource.addEventListener('snapshot',function(e){
     try{
@@ -2727,7 +2733,17 @@ app.get('/api/live-chat/history',requireWebLogin,async(req,res)=>{
     });
     const waStatus=accountStatus.get(owner)||'Disconnected';
     const waConnected=waStatus==='Connected'&&!!accountSockets.get(owner);
-    res.json({success:true,items:cleaned,waConnected,waStatus});
+    const payload=JSON.stringify({success:true,items:cleaned,waConnected,waStatus});
+    const acceptEnc=String(req.headers['accept-encoding']||'');
+    if(payload.length>20480&&acceptEnc.includes('gzip')){
+      const gz=await new Promise((resolve,reject)=>require('zlib').gzip(payload,(err,buf)=>err?reject(err):resolve(buf)));
+      res.setHeader('Content-Type','application/json; charset=utf-8');
+      res.setHeader('Content-Encoding','gzip');
+      res.setHeader('Vary','Accept-Encoding');
+      return res.send(gz);
+    }
+    res.setHeader('Content-Type','application/json; charset=utf-8');
+    res.send(payload);
   }catch(e){
     console.error('[LIVE CHAT] History load failed:',e.message);
     res.status(500).json({error:'Live chat load failed'});
@@ -2766,7 +2782,11 @@ app.get('/api/live-chat/stream',async(req,res)=>{
   res.setHeader('Connection','keep-alive');
   res.flushHeaders?.();
   const send=(event,data)=>res.write('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n');
-  send('snapshot',cleaned);
+  if(req.query.skipSnapshot!=='1'){
+    send('snapshot',cleaned);
+  }else{
+    send('ready',{ok:true});
+  }
   let listeners=liveChatListeners.get(owner);
   if(!listeners){listeners=new Set();liveChatListeners.set(owner,listeners)}
   const listener=item=>{
@@ -2886,7 +2906,7 @@ app.post('/api/live-chat/sync-chat',requireWebLogin,async(req,res)=>{
     if(!socket||accountStatus.get(owner)!=='Connected'||typeof socket.fetchMessageHistory!=='function'){
       return res.status(503).json({error:'WhatsApp disconnected.'});
     }
-    if(jid.endsWith('@s.whatsapp.net'))subscribeWaContactsPresence(owner,socket,[jid]).catch(()=>{});
+    if(!jid.endsWith('@g.us'))subscribeWaContactsPresence(owner,socket,[jid]).catch(()=>{});
     const buf=liveChatBuffers.get(owner)||[];
     const chatMsgs=buf
       .filter(x=>x&&!x.isPlaceholder&&x.id&&!String(x.id).startsWith('chat_')&&x.jid===jid)
@@ -2977,22 +2997,7 @@ app.post('/api/live-chat/resync',requireWebLogin,async(req,res)=>{
         }
       }catch(_){}
       try{
-        const latestByJ=new Map();
-        const oldestByJ=new Map();
-        for(const x of b){
-          if(!x?.jid||x.isPlaceholder||String(x.id||'').startsWith('chat_'))continue;
-          const ts=Number(x.timestamp||0);
-          if(!latestByJ.has(x.jid)||ts>latestByJ.get(x.jid))latestByJ.set(x.jid,ts);
-          if(!oldestByJ.has(x.jid)||ts<oldestByJ.get(x.jid).ts)oldestByJ.set(x.jid,{ts,id:x.id,fromMe:!!x.fromMe});
-        }
-        const topChats=[...latestByJ.entries()].sort((a,c)=>c[1]-a[1]).slice(0,25).map(e=>e[0]);
-        if(topChats.length)subscribeWaContactsPresence(owner,socket,topChats).catch(()=>{});
-        if(typeof socket.fetchMessageHistory==='function'){
-          for(const jid of topChats.slice(0,3)){
-            const anc=oldestByJ.get(jid);
-            if(anc?.id)socket.fetchMessageHistory(40,{remoteJid:jid,fromMe:anc.fromMe,id:anc.id},anc.ts).catch(()=>{});
-          }
-        }
+        enqueueAllSavedWaContacts(owner,socket,true);
       }catch(_){}
     }
     res.json({success:true,count:b.length,waConnected:accountStatus.get(owner)==='Connected'&&!!socket});
@@ -3620,14 +3625,17 @@ function scheduleSaveWaContacts(ownerPhone) {
 
 function getOwnerSavedPersonalJids(ownerPhone) {
   ownerPhone = canonicalPhone(ownerPhone);
+  const socket = accountSockets.get(ownerPhone);
   const selfJid = `${ownerPhone}@s.whatsapp.net`;
+  const selfLid = socket?.authState?.creds?.me?.lid ? jidNormalizedUser(String(socket.authState.creds.me.lid)) : '';
   const result = new Set();
   const names = liveContactNames.get(ownerPhone);
   const nums = liveContactNumbers.get(ownerPhone);
   const addJid = (raw) => {
     const j = String(raw || '').replace(/:\d+@/, '@');
     const resolved = lidToPhoneJid.get(j) || j;
-    if (resolved && resolved.endsWith('@s.whatsapp.net') && resolved !== selfJid && resolved !== '0@s.whatsapp.net') {
+    if (!resolved || resolved === selfJid || (selfLid && resolved === selfLid) || resolved === '0@s.whatsapp.net' || resolved === 'status@broadcast') return;
+    if (resolved.endsWith('@s.whatsapp.net') || resolved.endsWith('@lid')) {
       result.add(resolved);
     }
   };
@@ -3662,13 +3670,15 @@ function runWaPresenceWorker(ownerPhone, socket) {
   if (waPresenceWorkers.has(ownerPhone)) return;
   waPresenceWorkers.add(ownerPhone);
   (async () => {
+    let sent = 0;
+    const selfJid = `${ownerPhone}@s.whatsapp.net`;
+    const selfLid = socket?.authState?.creds?.me?.lid ? jidNormalizedUser(String(socket.authState.creds.me.lid)) : '';
     try {
-      let sent = 0;
       while (accountSockets.get(ownerPhone) === socket && accountStatus.get(ownerPhone) === 'Connected') {
         const q = waPresenceQueues.get(ownerPhone);
         if (!q || !q.length) break;
         const target = q.shift();
-        if (!target || target === `${ownerPhone}@s.whatsapp.net`) continue;
+        if (!target || target === selfJid || (selfLid && target === selfLid)) continue;
         let subSet = waPresenceSubscribed.get(ownerPhone);
         if (!subSet) { subSet = new Set(); waPresenceSubscribed.set(ownerPhone, subSet); }
         let lastAt = waPresenceLastSubAt.get(ownerPhone);
@@ -3680,8 +3690,12 @@ function runWaPresenceWorker(ownerPhone, socket) {
         lastAt.set(target, now);
         socket.presenceSubscribe(target).catch(() => {});
         sent++;
-        // First 25 fast (~500ms), then calm pacing (~1.1s) so WhatsApp never rate-limits the account
-        await new Promise(r => setTimeout(r, sent < 25 ? 500 : 1100));
+        // First 25 fast (~450ms), then calm pacing (~950ms) so WhatsApp never rate-limits the account
+        await new Promise(r => setTimeout(r, sent < 25 ? 450 : 950));
+      }
+      if (sent > 0) {
+        const total = waPresenceSubscribed.get(ownerPhone)?.size || sent;
+        console.log(`[WA PRESENCE] [${ownerPhone}] Subscribed ${sent} contacts (PN+LID total tracked: ${total})`);
       }
     } finally {
       waPresenceWorkers.delete(ownerPhone);
@@ -3699,6 +3713,7 @@ async function subscribeWaContactsPresence(ownerPhone, socket, jids, forceRefres
   const qSet = new Set(q);
   const now = Date.now();
   const selfJid = `${ownerPhone}@s.whatsapp.net`;
+  const selfLid = socket?.authState?.creds?.me?.lid ? jidNormalizedUser(String(socket.authState.creds.me.lid)) : '';
   for (const raw of jids || []) {
     const j = String(raw || '').replace(/:\d+@/, '@');
     let resolved = lidToPhoneJid.get(j) || j;
@@ -3714,7 +3729,9 @@ async function subscribeWaContactsPresence(ownerPhone, socket, jids, forceRefres
         }
       } catch (_) {}
     }
-    if (!resolved || !resolved.endsWith('@s.whatsapp.net') || resolved === selfJid || resolved === '0@s.whatsapp.net') continue;
+    if (!resolved || resolved === selfJid || (selfLid && resolved === selfLid) || resolved === '0@s.whatsapp.net' || resolved === 'status@broadcast') continue;
+    // Baileys presenceSubscribe supports BOTH @s.whatsapp.net (PN) and @lid user JIDs
+    if (!resolved.endsWith('@s.whatsapp.net') && !resolved.endsWith('@lid')) continue;
     if (qSet.has(resolved)) continue;
     if (!forceRefresh && lastAt.has(resolved) && now - lastAt.get(resolved) < WA_PRESENCE_RESUB_MS) continue;
     if (forceRefresh) lastAt.delete(resolved);
@@ -3735,13 +3752,13 @@ function enqueueAllSavedWaContacts(ownerPhone, socket, forceRefresh = false) {
   for (const x of buf) {
     if (!x?.jid) continue;
     const resolved = lidToPhoneJid.get(x.jid) || x.jid;
-    if (!resolved.endsWith('@s.whatsapp.net')) continue;
+    if (!resolved.endsWith('@s.whatsapp.net') && !resolved.endsWith('@lid')) continue;
     const ts = Number(x.timestamp || 0);
     if (ts > (latestByJ.get(resolved) || 0)) latestByJ.set(resolved, ts);
   }
   const savedSet = getOwnerSavedPersonalJids(ownerPhone);
   const names = liveContactNames.get(ownerPhone) || new Map();
-  // Priority: 1) recently chatted contacts, 2) all saved named contacts, 3) any remaining known personal JIDs
+  // Priority: 1) recently chatted contacts (PN + LID), 2) all saved named contacts, 3) remaining known personal JIDs
   const ordered = [...savedSet].sort((a, b) => {
     const tA = latestByJ.get(a) || 0;
     const tB = latestByJ.get(b) || 0;
@@ -4272,7 +4289,7 @@ async function startAccountBot(ownerPhone){
             continue;
           }
         }
-        if(liveJid.endsWith('@s.whatsapp.net')&&!msg.key.fromMe)subscribeWaContactsPresence(ownerPhone,socket,[liveJid]).catch(()=>{});
+        if(!liveJid.endsWith('@g.us')&&!msg.key.fromMe)subscribeWaContactsPresence(ownerPhone,socket,[liveJid]).catch(()=>{});
         if(isNotify&&msg.key.fromMe){
           const sentId=String(msg.key.id||'');
           const pending=(waBotPendingSends.get(ownerPhone)||0)>0;
