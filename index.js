@@ -2751,6 +2751,10 @@ app.get('/api/live-chat/presence',requireWebLogin,async(req,res)=>{
     await ensureWaSavedContactsLoaded(owner);
     const socket=accountSockets.get(owner);
     if(req.query.refresh==='1'&&socket&&accountStatus.get(owner)==='Connected'){
+      if(typeof socket.sendPresenceUpdate==='function'){
+        waBotLastSendAt.set(owner,Date.now());
+        socket.sendPresenceUpdate('available').catch(()=>{});
+      }
       enqueueAllSavedWaContacts(owner,socket,true);
     }
     const pMap=waContactPresence.get(owner)||new Map();
@@ -2815,10 +2819,14 @@ app.get('/api/live-chat/history',requireWebLogin,async(req,res)=>{
     }
     const pausedSet=await ensureWaPausedLoaded(owner);
     const cleaned=(b||[]).filter(x=>x&&x.text&&!x.isPlaceholder&&!String(x.id||'').startsWith('chat_')&&x.text!=='ℹ️ Message update'&&x.text!=='💬 (Chat synced)'&&x.jid!=='status@broadcast'&&x.jid!=='0@s.whatsapp.net'&&!String(x.jid||'').endsWith('@newsletter')&&!String(x.jid||'').endsWith('@broadcast')).map(x=>{
-      const saved=names.get(x.jid)||(isRealSavedName(x.contactName)?x.contactName:'');
+      const rJid=lidToPhoneJid.get(x.jid)||x.jid;
+      const saved=names.get(rJid)||names.get(x.jid)||(isRealSavedName(x.contactName)?x.contactName:'');
+      const rPhone=x.phoneNumber||(rJid.endsWith('@s.whatsapp.net')?rJid.split('@')[0]:'');
       return {
         ...x,
-        ...(pausedSet.has(x.jid)?{aiPaused:true}:{}),
+        jid:rJid,
+        ...(rPhone?{phoneNumber:rPhone}:{}),
+        ...(pausedSet.has(rJid)||pausedSet.has(x.jid)?{aiPaused:true}:{}),
         contactName:isRealSavedName(saved)?saved.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim():''
       };
     });
@@ -2861,10 +2869,14 @@ app.get('/api/live-chat/stream',async(req,res)=>{
   }
   const pausedSet=await ensureWaPausedLoaded(owner);
   const cleaned=(b||[]).filter(x=>x&&x.text&&!x.isPlaceholder&&!String(x.id||'').startsWith('chat_')&&x.text!=='ℹ️ Message update'&&x.text!=='💬 (Chat synced)'&&x.jid!=='status@broadcast'&&x.jid!=='0@s.whatsapp.net'&&!String(x.jid||'').endsWith('@newsletter')&&!String(x.jid||'').endsWith('@broadcast')).map(x=>{
-    const saved=names.get(x.jid)||(isRealSavedName(x.contactName)?x.contactName:'');
+    const rJid=lidToPhoneJid.get(x.jid)||x.jid;
+    const saved=names.get(rJid)||names.get(x.jid)||(isRealSavedName(x.contactName)?x.contactName:'');
+    const rPhone=x.phoneNumber||(rJid.endsWith('@s.whatsapp.net')?rJid.split('@')[0]:'');
     return {
       ...x,
-      ...(pausedSet.has(x.jid)?{aiPaused:true}:{}),
+      jid:rJid,
+      ...(rPhone?{phoneNumber:rPhone}:{}),
+      ...(pausedSet.has(rJid)||pausedSet.has(x.jid)?{aiPaused:true}:{}),
       contactName:isRealSavedName(saved)?saved.replace(/[\u200E\u200F\u202A-\u202E]/g,'').trim():''
     };
   });
@@ -2897,8 +2909,25 @@ app.get('/api/live-chat/stream',async(req,res)=>{
     send('message',safeItem);
   };
   listeners.add(listener);
+  // While the user actively views Live WhatsApp, briefly mark companion active so WhatsApp pushes live contact presence nodes
+  const actSock=accountSockets.get(owner);
+  if(actSock&&accountStatus.get(owner)==='Connected'){
+    if(typeof actSock.sendPresenceUpdate==='function'){
+      waBotLastSendAt.set(owner,Date.now());
+      actSock.sendPresenceUpdate('available').catch(()=>{});
+    }
+    enqueueAllSavedWaContacts(owner,actSock,false);
+  }
   const keepAlive=setInterval(()=>res.write(': keep-alive\n\n'),25000);
-  req.on('close',()=>{clearInterval(keepAlive);listeners.delete(listener);if(!listeners.size)liveChatListeners.delete(owner)});
+  req.on('close',()=>{
+    clearInterval(keepAlive);
+    listeners.delete(listener);
+    if(!listeners.size){
+      liveChatListeners.delete(owner);
+      const s=accountSockets.get(owner);
+      if(s&&typeof s.sendPresenceUpdate==='function')s.sendPresenceUpdate('unavailable').catch(()=>{});
+    }
+  });
 });
 
 app.post('/api/live-chat/toggle-pause',requireWebLogin,async(req,res)=>{
