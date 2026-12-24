@@ -38,6 +38,7 @@ const liveChatBuffers=new Map(),liveChatListeners=new Map(),liveContactNames=new
 const waMediaCache = new Map();
 const waRawMediaMsgs = new Map();
 const waMediaInFlight = new Map();
+const waLoggedMedia404 = new Set();
 const waMediaDir = require('path').join(process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || require('path').join(__dirname, 'data'), 'media');
 const fsPromises = require('fs').promises;
 
@@ -3009,7 +3010,12 @@ app.get('/api/live-chat/media/:msgId',requireWebLogin,async(req,res)=>{
     const wantFullOnly=req.query.full==='1';
     const media=await resolveAndCacheWaMedia(owner,msgId,null,accountSockets.get(owner));
     if(!media||!media.buffer?.length||(wantFullOnly&&media.isThumb)){
-      console.warn('[LIVE CHAT] Media 404 owner=',owner,'msgId=',msgId,'hasRaw=',waRawMediaMsgs.has(`${owner}:${msgId}`),'wantFull=',wantFullOnly);
+      const logKey=`${owner}:${msgId}`;
+      if(!waLoggedMedia404.has(logKey)){
+        waLoggedMedia404.add(logKey);
+        if(waLoggedMedia404.size>500)waLoggedMedia404.clear();
+        console.warn('[LIVE CHAT] Media 404 owner=',owner,'msgId=',msgId,'hasRaw=',waRawMediaMsgs.has(logKey),'wantFull=',wantFullOnly);
+      }
       return res.status(404).json({error:'Media not found or still downloading.'});
     }
     return sendBufferWithRange(req,res,media.buffer,media.mime||'image/jpeg');
@@ -3886,9 +3892,15 @@ async function subscribeWaContactsPresence(ownerPhone, socket, jids, forceRefres
   }
 }
 
+const waPresenceLastForceAt = new Map();
 function enqueueAllSavedWaContacts(ownerPhone, socket, forceRefresh = false) {
   ownerPhone = canonicalPhone(ownerPhone);
   if (!ownerPhone || !socket || accountStatus.get(ownerPhone) !== 'Connected') return;
+  if (forceRefresh) {
+    const lastForce = waPresenceLastForceAt.get(ownerPhone) || 0;
+    if (Date.now() - lastForce < 60000) forceRefresh = false;
+    else waPresenceLastForceAt.set(ownerPhone, Date.now());
+  }
   const buf = liveChatBuffers.get(ownerPhone) || [];
   const latestByJ = new Map();
   for (const x of buf) {
@@ -4228,6 +4240,9 @@ async function startAccountBot(ownerPhone){
       };
       socket.ws.on('CB:presence', logRawNode('PRESENCE'));
       socket.ws.on('CB:chatstate', logRawNode('CHATSTATE'));
+      socket.ws.on('CB:message', (node) => {
+        console.log(`[WA CB:MSG] [${ownerPhone}] from=${node?.attrs?.from || ''} type=${node?.attrs?.type || ''} id=${node?.attrs?.id || ''} part=${node?.attrs?.participant || ''}`);
+      });
     }
 
     socket.ev.on('presence.update',({id,presences})=>{
@@ -4424,12 +4439,19 @@ async function startAccountBot(ownerPhone){
 
     socket.ev.on('messages.upsert',async({messages,type})=>{
       const isNotify=type==='notify';
+      if(isNotify)console.log(`[WA UPSERT] [${ownerPhone}] type=${type} count=${messages?.length||0}`);
       if(type!=='notify'&&type!=='append')return;
       for(const msg of messages){try{
-        if(!msg.message)continue;
+        if(!msg.message){
+          if(isNotify)console.log(`[WA UPSERT EMPTY] [${ownerPhone}] jid=${msg.key?.remoteJid||''} fromMe=${!!msg.key?.fromMe} id=${msg.key?.id||''} stub=${msg.messageStubType??'none'}`);
+          continue;
+        }
         if(msg.key?.id)storeMessage(msg.key.id, msg.message);
 
-        if(isStatusRelatedMessage(msg)||isNewsletterMessage(msg))continue;
+        if(isStatusRelatedMessage(msg)||isNewsletterMessage(msg)){
+          if(isNotify)console.log(`[WA SKIP] [${ownerPhone}] status/newsletter jid=${msg.key?.remoteJid||''}`);
+          continue;
+        }
 
         const liveJid=preferredContactJid(msg.key.remoteJid,msg.key.remoteJidAlt);
         if(!liveJid||liveJid==='status@broadcast'||liveJid.endsWith('@newsletter')||liveJid.endsWith('@broadcast'))continue;
@@ -4491,7 +4513,10 @@ async function startAccountBot(ownerPhone){
         if(!isNotify||msg.key.fromMe)continue;
 
         // Strict Personal-Only Gate: Completely ignore Groups, Status broadcasts/reactions/replies, Newsletters, and broadcast participants for AI smart replies
-        if(isGroupMessage(msg)||msg.key?.participant)continue;
+        if(isGroupMessage(msg)||msg.key?.participant){
+          console.log(`[WA SKIP] [${ownerPhone}] group/participant jid=${liveJid}`);
+          continue;
+        }
 
         let sender=liveJid;
         if(sender.endsWith('@lid')&&!lidToPhoneJid.has(sender)&&socket.signalRepository?.lidMapping?.getPNForLID){
